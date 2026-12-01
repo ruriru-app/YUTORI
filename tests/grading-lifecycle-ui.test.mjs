@@ -177,23 +177,34 @@ test("each tab retains a lifecycle move made by the other tab when its stale gra
   await page.evaluate(() => resumeGradingSession("complete"));
   await other.evaluate(() => resumeGradingSession("complete"));
   const set = (tab, state) => tab.evaluate(state => setGradingLifecycle("complete", state), state);
+  const read = tab => tab.evaluate(() => JSON.parse(localStorage.getItem(sessionsKey()))[0]);
+  // Another tab's localStorage view is delivered asynchronously. Wait for
+  // that specific store update, without refreshing the stale grading state.
+  const waitForLifecycle = (tab, expected) => tab.waitForFunction(expected => {
+    const current = JSON.parse(localStorage.getItem(sessionsKey()))[0]?.gradingLifecycle;
+    return current?.state === expected.state && current?.changedAt === expected.changedAt;
+  }, expected);
   const write = (tab, mark) => tab.evaluate(async ({ key, mark }) => {
     gradingState.grades[key] = { mark, score: mark === "ok" ? 1 : 0 };
     scheduleAutoSave();
   }, { key: gradeKey, mark }).then(() => tab.waitForFunction(() => !gradingSavePending));
   await set(other, "finished");
-  const first = (await stored())[0];
+  const first = await read(other);
   assert.equal(first.lastSavedAt, 7);
   assert.equal(first.gradingLifecycle.state, "finished");
+  await waitForLifecycle(page, first.gradingLifecycle);
   await write(page, "ok");
-  assert.deepEqual((await stored())[0].gradingLifecycle, first.gradingLifecycle);
-  assert.deepEqual((await stored())[0].grades[gradeKey], { mark: "ok", score: 1 });
+  const gradedFirst = await read(page);
+  assert.deepEqual(gradedFirst.gradingLifecycle, first.gradingLifecycle);
+  assert.deepEqual(gradedFirst.grades[gradeKey], { mark: "ok", score: 1 });
   await set(page, "active");
-  const second = (await stored())[0];
+  const second = await read(page);
   assert.equal(second.gradingLifecycle.state, "active");
+  await waitForLifecycle(other, second.gradingLifecycle);
   await write(other, "ng");
-  assert.deepEqual((await stored())[0].gradingLifecycle, second.gradingLifecycle);
-  assert.deepEqual((await stored())[0].grades[gradeKey], { mark: "ng", score: 0 });
+  const gradedSecond = await read(other);
+  assert.deepEqual(gradedSecond.gradingLifecycle, second.gradingLifecycle);
+  assert.deepEqual(gradedSecond.grades[gradeKey], { mark: "ng", score: 0 });
 });
 
 test("autosave preserves the latest raw own lifecycle property including absence, null, and future metadata", async () => {

@@ -223,7 +223,7 @@ test("ordinary settings changes keep historic affiliation, while explicit class 
     document.getElementById("classSchoolInput").value = "転校先";
     document.getElementById("classGradeInput").value = "5";
     document.getElementById("classNameInput").value = "設定だけの名前";
-    saveClassFromModal();
+    await saveClassFromModal();
     const setting = JSON.parse(localStorage.getItem(CLASS_PROFILES_KEY))["6-1"];
     const beforeMigration = gradingState.reporting;
     await migrateClassName("6-1", "east-sakura", "桜組");

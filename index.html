@@ -2248,6 +2248,7 @@ body{
 .class-roster-actions{display:flex;align-items:center;justify-content:flex-end;gap:14px;margin-top:4px;color:var(--muted);font-size:12px;font-weight:800}
 .class-roster-actions button{padding:11px 16px;font-size:14px}
 .class-modal .yutori-modal-actions{align-items:center;margin-top:14px}
+.class-modal-error{margin:10px 0 0;color:var(--danger);font-size:13px;font-weight:700;overflow-wrap:anywhere}
 .modal-action-spacer{flex:1}
 .class-delete-button{display:none;margin-right:auto}
 .settings-content-panel{display:none}
@@ -3122,6 +3123,7 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
   .settings-add-form input{width:auto;min-width:0;flex:1}
   .add-class-button{align-self:flex-end}
   .class-modal-row{grid-template-columns:1fr;gap:5px}
+  .class-modal .yutori-modal-actions,.class-roster-actions{flex-wrap:wrap}
   .test-library-head{align-items:stretch;flex-direction:column}
   .test-library-head .primary{align-self:flex-end}
   .pdf-assignment-row{grid-template-columns:1fr 1fr}
@@ -4200,6 +4202,7 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
 <script src="assets/yutori-sheet-geometry.js"></script>
 <script src="assets/yutori-score-distribution.js"></script>
 <script src="assets/yutori-assessment-context.js"></script>
+<script src="assets/yutori-class-identity.js"></script>
 <script src="assets/yutori-grading-lifecycle.js"></script>
 <script src="assets/yutori-results-export.js"></script>
 <script src="assets/yutori-backup-archive.js"></script>
@@ -5292,29 +5295,32 @@ function sessionCollectionView(session){
 function readSessionViews(){
   try{return recordArray(JSON.parse(localStorage.getItem(sessionsKey())||"[]")).map(sessionCollectionView)}catch(error){return[]}
 }
-function ensureRosters(){
-  try{
-    const savedRosters=JSON.parse(localStorage.getItem("yutori_rosters")||"{}");
-    gradingState.rosters=Object.fromEntries(Object.entries(recordOrEmpty(savedRosters)).map(([name,people])=>[name,recordArray(people)]));
-  }catch(e){
-    gradingState.rosters={};
-  }
-  try{
-    const profiles=JSON.parse(localStorage.getItem(CLASS_PROFILES_KEY)||"{}");
-    gradingState.classProfiles=Object.fromEntries(Object.entries(recordOrEmpty(profiles)).map(([name,profile])=>[name,recordOrEmpty(profile)]));
-  }catch(e){gradingState.classProfiles={}}
+function applyClassSettingsView(savedRosters,profiles){
+  gradingState.rosters=Object.fromEntries(Object.entries(recordOrEmpty(savedRosters)).map(([name,people])=>[name,recordArray(people)]));
+  gradingState.classProfiles=Object.fromEntries(Object.entries(recordOrEmpty(profiles)).map(([name,profile])=>[name,recordOrEmpty(profile)]));
   Object.keys(gradingState.rosters).forEach(className=>{
-    if(!gradingState.classProfiles[className])gradingState.classProfiles[className]={schoolName:"",className,grade:"",studentCount:arrayOrEmpty(gradingState.rosters[className]).length};
+    if(!Object.hasOwn(gradingState.classProfiles,className)){
+      Object.defineProperty(gradingState.classProfiles,className,{enumerable:true,configurable:true,writable:true,
+        value:{schoolName:"",grade:"",studentCount:gradingState.rosters[className].length}});
+    }
   });
+}
+function ensureRosters(){
+  let rosters,profiles;
+  try{rosters=JSON.parse(localStorage.getItem("yutori_rosters")||"{}")}catch(error){}
+  try{profiles=JSON.parse(localStorage.getItem(CLASS_PROFILES_KEY)||"{}")}catch(error){}
+  applyClassSettingsView(rosters,profiles);
 }
 function saveRosters(){localStorage.setItem("yutori_rosters",JSON.stringify(gradingState.rosters))}
 function saveClassProfiles(){localStorage.setItem(CLASS_PROFILES_KEY,JSON.stringify(gradingState.classProfiles))}
+function classProfileText(profile,key){return Object.hasOwn(profile,key)&&typeof profile[key]==="string"?profile[key]:""}
 function classDisplayName(className){
   const profile=gradingState.classProfiles[className]||{};
-  return [profile.grade?gradeLabel(profile.grade):"",profile.className||className].filter(Boolean).join(" ");
+  const grade=classProfileText(profile,"grade");
+  return [grade?gradeLabel(grade):"",classProfileText(profile,"className")||className].filter(Boolean).join(" ");
 }
 function classFullDisplayName(className){
-  const schoolName=String(gradingState.classProfiles[className]?.schoolName||"").trim();
+  const schoolName=classProfileText(gradingState.classProfiles[className]||{},"schoolName").trim();
   return [schoolName,classDisplayName(className)].filter(Boolean).join("　");
 }
 function readGradingImportTests(){
@@ -5355,7 +5361,7 @@ function refreshGradeUi(){
   const classNames=Object.keys(gradingState.rosters);
   const selectedClasses=new Set(gradingState.classes);
   document.getElementById("classChecks").innerHTML=classNames.length?classNames.map((c,i)=>{
-    const schoolName=String(gradingState.classProfiles[c]?.schoolName||"").trim(),displayName=classDisplayName(c);
+    const schoolName=classProfileText(gradingState.classProfiles[c]||{},"schoolName").trim(),displayName=classDisplayName(c);
     return `<label class="class-chip" title="${escapeHtml(classFullDisplayName(c))}"><input type="checkbox" value="${escapeHtml(c)}" ${(selectedClasses.size?selectedClasses.has(c):i<2)?"checked":""} onchange="updateSelectedClassSummary()"><span class="class-chip-copy">${schoolName?`<small>${escapeHtml(schoolName)}</small>`:""}<span>${escapeHtml(displayName)}</span></span></label>`;
   }).join(""):'<span class="help">設定からクラスを登録してください。</span>';
   updateSelectedClassSummary();
@@ -6006,8 +6012,10 @@ function showGradingEntry(){
   document.getElementById("resumeLifecycleError").hidden=true;
   renderResumeList();
 }
-function showPdfLoadSummary(total,autoAssigned,reviewCount){
+function showPdfLoadSummary(pages){
   const status=document.getElementById("pdfSummary");if(!status)return;
+  const total=pages.length,autoAssigned=pages.filter(page=>page.detectedAttendanceNo!=null&&page.assignmentStatus!=="class-unmatched").length;
+  const reviewCount=total-autoAssigned;
   status.innerHTML=`<strong>読込完了：全${countHtml(total)}ページ</strong><span>番号自動割り当て ${countHtml(autoAssigned)}ページ</span><span>要確認 ${countHtml(reviewCount)}ページ</span>`;
   status.classList.add("complete");
 }
@@ -6021,8 +6029,7 @@ function showNewGradingLoad(){
     status.textContent=pdfInput.files.length?"選択済み":"未選択";
     status.classList.remove("complete");
   }else if(status && gradingState.pdfPages.length){
-    const autoAssigned=gradingState.pdfPages.filter(page=>page.detectedAttendanceNo!=null).length;
-    showPdfLoadSummary(gradingState.pdfPages.length,autoAssigned,Math.max(0,gradingState.pdfPages.length-autoAssigned));
+    showPdfLoadSummary(gradingState.pdfPages);
   }
   const processButton=document.getElementById("processPdfButton");
   if(processButton)processButton.textContent=!pdfInput.files.length&&workflowDone(1)&&gradingState.pdfPages.length?"PDF読み込み完了":"PDFを読み込む";
@@ -6261,22 +6268,9 @@ async function renderPdfFile(file,fileIndex,sessionId,options={}){
 function normalizeFullWidthDigits(value){
   return String(value??"").replace(/[０-９]/g,character=>String.fromCharCode(character.charCodeAt(0)-65248));
 }
-function normalizedClassGroupValue(value){
-  const group=Number(normalizeFullWidthDigits(value).trim());
-  return Number.isInteger(group)&&group>=1&&group<=8?group:null;
-}
-function classGroupNumberFromText(value){
-  const text=normalizeFullWidthDigits(value);
-  const groupMatch=text.match(/([1-8])\s*組/);
-  if(groupMatch)return Number(groupMatch[1]);
-  const hyphenMatch=text.match(/(?:-|－|ー)([1-8])(?:\D|$)/);
-  if(hyphenMatch)return Number(hyphenMatch[1]);
-  const tailMatch=text.match(/([1-8])\s*$/);
-  return tailMatch?Number(tailMatch[1]):null;
-}
 function classGroupNumber(className){
-  const profile=gradingState.classProfiles[className]||{};
-  return normalizedClassGroupValue(profile.group)||classGroupNumberFromText([className,profile.className].filter(Boolean).join(" "));
+  const profiles=gradingState.classProfiles;
+  return YutoriClassIdentity.effectiveClassGroup(Object.hasOwn(profiles,className)?profiles[className]:undefined,className);
 }
 function resolvePageClass(page){
   if(gradingState.classes.length===1){
@@ -6284,8 +6278,10 @@ function resolvePageClass(page){
     return {className,groupMismatch:page.detectedGroup!=null&&group!=null&&page.detectedGroup!==group};
   }
   if(page.detectedGroup==null)return {className:"",groupMismatch:false};
-  const matches=gradingState.classes.filter(className=>classGroupNumber(className)===page.detectedGroup);
-  return {className:matches.length===1?matches[0]:"",groupMismatch:false};
+  const groups=gradingState.classes.map(className=>({className,group:classGroupNumber(className)}));
+  if(groups.some(candidate=>candidate.group===null))return {className:"",groupMismatch:false};
+  const matches=groups.filter(candidate=>candidate.group===page.detectedGroup);
+  return {className:matches.length===1?matches[0].className:"",groupMismatch:false};
 }
 function assignPdfPagesToRoster(){
   gradingState.answers={};
@@ -6407,9 +6403,7 @@ async function processPdfUnlocked(operation){
     gradingState.workflowCompleted={...(gradingState.workflowCompleted||{}),1:true};
     saveGradingSessionNow();
     renderWorkflowBars(1);
-    const autoAssigned=gradingState.pdfPages.filter(page=>page.detectedAttendanceNo!=null).length;
-    const reviewCount=Math.max(0,gradingState.pdfPages.length-autoAssigned);
-    showPdfLoadSummary(gradingState.pdfPages.length,autoAssigned,reviewCount);
+    showPdfLoadSummary(gradingState.pdfPages);
     pdfInput.value="";
     loadSucceeded=true;
     document.getElementById("openReviewButton")?.classList.add("show");
@@ -7121,7 +7115,7 @@ function bulkGrade(m){
   scheduleAutoSave();
   renderTabs();renderGradeGrid();
 }
-let editingClassName="";
+let editingClassName="",initialClassRosterText="",classSavePending=false;
 function parseRosterText(raw){
   return String(raw||"").replace(/\r/g,"").split("\n").filter(line=>line.trim()).map(line=>{
     const parts=line.includes("\t")?line.split("\t"):line.split(",");
@@ -7143,26 +7137,20 @@ function renderClassSettings(){
     const roster=arrayOrEmpty(gradingState.rosters[className]);
     const profile=gradingState.classProfiles[className]||{};
     const studentCount=classStudentCount(profile,roster);
-    const group=classGroupNumber(className);
     return `<article class="class-settings-card" style="--class-color:${yutoriClassColorValue(profile.color)}">
-      <div class="class-settings-card-copy"><div class="class-settings-school">${escapeHtml(profile.schoolName||"学校名未設定")}</div><h3>${escapeHtml(classDisplayName(className))}</h3><p>組 ${group?`${group}組`:"未設定"}・人数 ${countHtml(studentCount)}名・名簿 ${countHtml(roster.length)}名</p></div>
+      <div class="class-settings-card-copy"><div class="class-settings-school">${escapeHtml(classProfileText(profile,"schoolName")||"学校名未設定")}</div><h3>${escapeHtml(classDisplayName(className))}</h3><p>人数 ${countHtml(studentCount)}名・名簿 ${countHtml(roster.length)}名</p></div>
       <button class="secondary class-settings-edit" type="button" ${uiEvent("click",()=>openClassModal(className))}>編集</button>
     </article>`;
   }).join("");
   bindUiEvents(host);
 }
-function suggestClassGroupFromName(){
-  const input=document.getElementById("classGroupInput");if(!input||input.value)return;
-  const inferred=classGroupNumberFromText(document.getElementById("classNameInput")?.value||"");
-  if(inferred)input.value=String(inferred);
-}
 function openClassModal(className=""){
+  if(classSavePending)return;
   editingClassName=className;
   const modal=document.getElementById("classModal");
   const schoolInput=document.getElementById("classSchoolInput");
   const nameInput=document.getElementById("classNameInput");
   const gradeInput=document.getElementById("classGradeInput");
-  const groupInput=document.getElementById("classGroupInput");
   const colorInput=document.getElementById("classColorInput");
   const studentCountInput=document.getElementById("classStudentCountInput");
   const rosterInput=document.getElementById("classRosterInput");
@@ -7171,26 +7159,32 @@ function openClassModal(className=""){
   document.getElementById("classModalTitle").textContent=isEditing?"クラスを編集":"クラスを登録";
   document.getElementById("classModalSaveButton").textContent="クラスを保存";
   document.getElementById("deleteClassButton").style.display=isEditing?"inline-flex":"none";
-  schoolInput.value=profile.schoolName||"";
-  nameInput.value=profile.className||className;
-  nameInput.readOnly=false;
-  populateGradeControls(state.grade,profile.grade||"");
-  gradeInput.value=profile.grade||"";
-  groupInput.value=String(normalizedClassGroupValue(profile.group)||classGroupNumberFromText(className)||"");
-  colorInput.value=profile.color||"grade3";
+  schoolInput.value=classProfileText(profile,"schoolName");
+  nameInput.value=classProfileText(profile,"className")||className;
+  const grade=classProfileText(profile,"grade");
+  populateGradeControls(state.grade,grade);
+  gradeInput.value=grade;
+  colorInput.value=classProfileText(profile,"color")||"grade3";
   const roster=arrayOrEmpty(gradingState.rosters[className]);
   rosterInput.value=isEditing?roster.map(person=>`${person.no}\t${person.name}`).join("\n"):"";
+  initialClassRosterText=rosterInput.value;
   studentCountInput.value=String(classStudentCount(profile,roster));
   updateClassRosterCount();
+  showClassModalError("");
   modal.classList.add("show");
   modal.setAttribute("aria-hidden","false");
+  if(isEditing){
+    try{readClassEditData(className)}catch(error){showClassModalError(classSaveErrorMessage(error));return}
+  }
   requestAnimationFrame(()=>schoolInput.focus());
 }
 function closeClassModal(){
+  if(classSavePending)return;
   const modal=document.getElementById("classModal");
   modal.classList.remove("show");
   modal.setAttribute("aria-hidden","true");
   editingClassName="";
+  initialClassRosterText="";
 }
 function handleClassModalBackdrop(event){
   if(event.target===event.currentTarget)closeClassModal();
@@ -7208,6 +7202,7 @@ function applyClassRoster(){
   if(count)count.textContent=`名簿登録：${roster.length}名（人数へ反映済み）`;
 }
 function deleteEditingClass(){
+  if(classSavePending)return;
   const className=editingClassName;
   if(!className)return;
   let sessions=[];
@@ -7274,34 +7269,95 @@ function migrateActiveClassName(oldClassName,newClassName){
   if(gradingState.resultsReturnState?.className===oldClassName)gradingState.resultsReturnState.className=newClassName;
   localStorage.setItem("yutori_grades_v021",JSON.stringify(gradingState.grades));
 }
-function normalizedClassIdentity(value){return String(value||"").normalize("NFKC").replace(/\s+/g,"").toLocaleLowerCase("ja")}
-function newClassStorageKey(schoolName,className){
-  if(!Object.prototype.hasOwnProperty.call(gradingState.rosters,className))return className;
+function newClassStorageKey(profiles,schoolName,className){
+  const keyInUse=key=>YutoriClassIdentity.isReservedClassKey(key)||Object.hasOwn(profiles,key);
+  if(!keyInUse(className))return className;
   const base=`${schoolName}｜${className}`;let candidate=base,suffix=2;
-  while(Object.prototype.hasOwnProperty.call(gradingState.rosters,candidate))candidate=`${base} (${suffix++})`;
+  while(keyInUse(candidate))candidate=`${base} (${suffix++})`;
   return candidate;
 }
-function saveClassFromModal(){
-  const schoolName=document.getElementById("classSchoolInput").value.trim();
-  const className=document.getElementById("classNameInput").value.trim();
-  const grade=document.getElementById("classGradeInput").value;
-  const group=normalizedClassGroupValue(document.getElementById("classGroupInput").value);
-  const color=document.getElementById("classColorInput").value||"grade3";
-  const studentCountValue=Math.max(0,Number(document.getElementById("classStudentCountInput").value)||0);
-  if(!schoolName){alert("学校名を入力してください。");document.getElementById("classSchoolInput").focus();return}
-  if(!className){alert("クラス名を入力してください。");document.getElementById("classNameInput").focus();return}
-  if(!grade){alert("学年を選択してください。");document.getElementById("classGradeInput").focus();return}
-  if(!group){alert("答案のマークと照合する組を選択してください。");document.getElementById("classGroupInput").focus();return}
-  const duplicate=Object.keys(gradingState.rosters).find(key=>key!==editingClassName&&normalizedClassIdentity(gradingState.classProfiles[key]?.schoolName)===normalizedClassIdentity(schoolName)&&normalizedClassIdentity(gradingState.classProfiles[key]?.className||key)===normalizedClassIdentity(className));
-  if(duplicate){alert("同じ学校・同じクラス名の登録がすでにあります。");return}
-  const classKey=editingClassName||newClassStorageKey(schoolName,className);
-  const roster=parseRosterText(document.getElementById("classRosterInput").value);
-  gradingState.rosters[classKey]=roster;
-  gradingState.classProfiles[classKey]={schoolName,className,grade,group,color,studentCount:studentCountValue||roster.length};
-  saveRosters();
-  saveClassProfiles();
-  refreshGradeUi();
+function readClassEditData(editingKey){
+  const profileRaw=localStorage.getItem(CLASS_PROFILES_KEY),rosterRaw=localStorage.getItem("yutori_rosters");
+  const profiles=JSON.parse(profileRaw??"{}"),rosters=JSON.parse(rosterRaw??"{}");
+  if(!isDataRecord(profiles)||!isDataRecord(rosters))throw new Error("保存されたクラス設定や名簿の形式が正しくありません。");
+  const rosterOnly=Object.fromEntries(Object.keys(rosters).filter(key=>!Object.hasOwn(profiles,key)).map(key=>[key,{}]));
+  const candidates={...profiles,...rosterOnly};
+  if(editingKey!==null){
+    YutoriClassIdentity.classEditTarget(candidates,editingKey);
+    if(!Object.hasOwn(rosters,editingKey)||!Array.isArray(rosters[editingKey]))throw new Error("編集対象のクラスの名簿を確認できませんでした。");
+  }
+  return {profileRaw,rosterRaw,profiles,rosters,candidates};
+}
+function writeClassSettings(updates){
+  const written=[];
+  try{
+    for(const update of updates){localStorage.setItem(update.key,update.value);written.push(update)}
+  }catch(error){
+    let recoveryFailed=false;
+    for(const {key,raw} of written.reverse()){
+      try{if(raw===null)localStorage.removeItem(key);else localStorage.setItem(key,raw)}catch(restoreError){recoveryFailed=true}
+    }
+    throw new Error(recoveryFailed?"クラスを保存できず、変更前の状態へ復旧できませんでした。":"クラスを保存できませんでした。入力内容を残しています。",{cause:error});
+  }
+}
+function persistClassEdit({editingKey,profile,rosterChanged,roster}){
+  return runPersistenceOperation(()=>{
+    const {profileRaw,rosterRaw,profiles,rosters,candidates}=readClassEditData(editingKey);
+    const prepared=YutoriClassIdentity.prepareClassEdit(candidates,editingKey,profile);
+    if(prepared.requiresConfirmation){
+      const before=prepared.previousGroup===null?"未設定":`${prepared.previousGroup}組`;
+      const after=prepared.nextGroup===null?"番号なし":`${prepared.nextGroup}組`;
+      const change=editingKey===null?"組番号なしで新しいクラスを登録します。":`今後のPDF読込で使う組番号を「${before}」から「${after}」に変更します。`;
+      const effect=prepared.nextGroup===null?"\nこのクラスを含む複数クラスの新しい読込では、組を自動で割り当てず、確認が必要になります。":"";
+      if(!confirm(`${change}${effect}\n保存済みの答案の割当や採点は変わりません。保存しますか？`)){
+        throw new YutoriClassIdentity.ClassIdentityError([{code:"class-edit-declined",message:"組番号の変更をキャンセルしました。"}]);
+      }
+    }
+    const key=editingKey??newClassStorageKey(candidates,profile.schoolName,profile.className);
+    const saveRoster=rosterChanged||editingKey===null;
+    if(saveRoster)rosters[key]=roster;
+    profiles[key]={...prepared.profile,studentCount:profile.studentCount||recordArray(rosters[key]).length};
+    const updates=[{key:CLASS_PROFILES_KEY,raw:profileRaw,value:JSON.stringify(profiles)}];
+    if(saveRoster)updates.push({key:"yutori_rosters",raw:rosterRaw,value:JSON.stringify(rosters)});
+    writeClassSettings(updates);
+    applyClassSettingsView(rosters,profiles);
+  },"class-settings");
+}
+function showClassModalError(message){
+  const box=document.getElementById("classModalError");
+  box.textContent=message;box.hidden=!message;
+  if(message)box.scrollIntoView({block:"nearest"});
+}
+function classSaveErrorMessage(error){
+  if(error.name==="AbortError")return "復元のため、クラスの保存を中止しました。";
+  if(error.name==="SyntaxError")return "保存されたクラス設定や名簿を読み取れませんでした。";
+  return error.message||"クラスを保存できませんでした。";
+}
+function setClassSavePending(pending){
+  classSavePending=pending;
+  const form=document.querySelector("#classModal form");
+  form.setAttribute("aria-busy",String(pending));
+  for(const field of form.elements)field.disabled=pending;
+  document.getElementById("classModalSaveButton").textContent=pending?"保存中…":"クラスを保存";
+}
+async function saveClassFromModal(){
+  if(classSavePending||!document.getElementById("classModal").classList.contains("show"))return false;
+  const value=id=>document.getElementById(id).value;
+  const editingKey=editingClassName||null,rosterText=value("classRosterInput"),rosterChanged=rosterText!==initialClassRosterText;
+  const profile={schoolName:value("classSchoolInput").trim(),grade:value("classGradeInput"),className:value("classNameInput").trim(),
+    color:value("classColorInput")||"grade3",studentCount:nonnegativeCount(value("classStudentCountInput"))};
+  const roster=rosterChanged?parseRosterText(rosterText):[];
+  showClassModalError("");
+  setClassSavePending(true);
+  try{
+    await persistClassEdit({editingKey,profile,rosterChanged,roster});
+    refreshGradeUi();
+  }catch(error){
+    showClassModalError(classSaveErrorMessage(error));
+    return false;
+  }finally{setClassSavePending(false)}
   closeClassModal();
+  return true;
 }
 
 let autoSaveTimer=null,gradingSavePending=false;
@@ -7669,8 +7725,7 @@ async function resumeGradingSessionUnlocked(id){
   });
   updateSelectedClassSummary();
   if(gradingState.pdfPages.length){
-    const autoAssigned=gradingState.pdfPages.filter(page=>page.detectedAttendanceNo!=null).length;
-    showPdfLoadSummary(gradingState.pdfPages.length,autoAssigned,Math.max(0,gradingState.pdfPages.length-autoAssigned));
+    showPdfLoadSummary(gradingState.pdfPages);
     const processButton=document.getElementById("processPdfButton");if(processButton)processButton.textContent="PDF読み込み完了";
   }else{
     pdfSummary.textContent="PDF画像なし";pdfSummary.classList.remove("complete");
@@ -8699,24 +8754,11 @@ globalThis.yutoriAppInitialization=initializeYutoriApp().catch(showYutoriStartup
         <label class="class-modal-field class-modal-row"><span>学校名</span>
           <input id="classSchoolInput" autocomplete="organization" placeholder="例：○○小学校" maxlength="60">
         </label>
-        <label class="class-modal-field class-modal-row"><span>クラス名</span>
-          <input id="classNameInput" autocomplete="off" placeholder="例：5-1" maxlength="30" oninput="suggestClassGroupFromName()">
-        </label>
         <label class="class-modal-field class-modal-row"><span>学年</span>
           <select id="classGradeInput"></select>
         </label>
-        <label class="class-modal-field class-modal-row"><span>組（マーク照合用）</span>
-          <span><select id="classGroupInput">
-            <option value="">選択してください</option>
-            <option value="1">1組</option>
-            <option value="2">2組</option>
-            <option value="3">3組</option>
-            <option value="4">4組</option>
-            <option value="5">5組</option>
-            <option value="6">6組</option>
-            <option value="7">7組</option>
-            <option value="8">8組</option>
-          </select><small class="class-modal-help">クラス名が「１組」「1組」のどちらでも、同じ組として扱います。</small></span>
+        <label class="class-modal-field class-modal-row"><span>クラス名</span>
+          <input id="classNameInput" autocomplete="off" placeholder="例：1組" maxlength="30">
         </label>
         <label class="class-modal-field class-modal-row"><span>タイルの色</span>
           <select id="classColorInput">
@@ -8739,6 +8781,7 @@ globalThis.yutoriAppInitialization=initializeYutoriApp().catch(showYutoriStartup
         <textarea id="classRosterInput" class="paste-area" placeholder="1	山田 花子&#10;2	佐藤 太郎" oninput="updateClassRosterCount()"></textarea>
       </label>
       <div class="class-roster-actions"><span id="classRosterCount">名簿登録：0名</span><button class="primary" type="button" onclick="applyClassRoster()">名簿を登録して反映</button></div>
+      <p id="classModalError" class="class-modal-error" role="alert" hidden></p>
       <div class="yutori-modal-actions">
         <button id="deleteClassButton" class="danger class-delete-button" type="button" onclick="deleteEditingClass()">クラスを削除</button>
         <span class="modal-action-spacer"></span>
