@@ -38,7 +38,7 @@ test("APP_SHELL v0.3.55 precaches geometry, backup and result-export dependencie
     assert.deepEqual(installed.names, ["yutori-v0.3.55"]);
     const dependencies = ["/assets/yutori-sheet-geometry.js", "/assets/yutori-backup-archive.js", "/assets/yutori-backup-storage.js", "/assets/yutori-backup.js", "/assets/yutori-score-distribution.js"];
     const geometryAssets = ["/assets/test-mark-name-header.svg", "/assets/fonts/ruriru/RuRiRuFontv2.ttf", "/assets/pdfjs/pdf.min.js", "/assets/pdfjs/pdf.worker.min.js"];
-    const exportAssets = ["/assets/yutori-academic-years.js", "/assets/yutori-assessment-context.js", "/assets/yutori-results-export.js", "/assets/yutori-grading-lifecycle.js", "/assets/yutori-class-identity.js"];
+    const exportAssets = ["/assets/yutori-academic-years.js", "/assets/yutori-assessment-context.js", "/assets/yutori-results-export.js", "/assets/yutori-grading-lifecycle.js", "/assets/yutori-class-identity.js", "/assets/yutori-grading-catalog.js"];
     for (const asset of [...dependencies, ...geometryAssets, ...exportAssets, "/assets/backup.svg"]) assert.ok(installed.paths.includes(asset), `precache missing ${asset}`);
     assert.ok(installed.paths.indexOf(dependencies[0]) < installed.paths.indexOf(dependencies[1]));
     assert.ok(installed.paths.indexOf(dependencies[1]) < installed.paths.indexOf(dependencies[2]));

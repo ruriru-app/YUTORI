@@ -24,6 +24,7 @@ const APP_SHELL=[
   "./assets/yutori-class-identity.js",
   "./assets/yutori-grading-lifecycle.js",
   "./assets/yutori-results-export.js",
+  "./assets/yutori-grading-catalog.js",
   "./assets/yutori-backup-archive.js",
   "./assets/yutori-backup-storage.js",
   "./assets/yutori-backup.js"
