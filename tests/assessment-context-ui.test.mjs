@@ -1,0 +1,273 @@
+import assert from "node:assert/strict";
+import test, { before, beforeEach, afterEach, after } from "node:test";
+import { createYutoriBrowser } from "./helpers/yutori-browser.mjs";
+
+let harness, page, pageErrors;
+before(async () => { harness = await createYutoriBrowser(); });
+beforeEach(async () => {
+  page = await harness.freshPage({ pathname: "/", timezoneId: "Asia/Tokyo" });
+  pageErrors = [];
+  page.on("pageerror", error => pageErrors.push(error.message));
+  page.on("dialog", dialog => dialog.accept());
+});
+afterEach(async () => { await page?.context().close(); assert.deepEqual(pageErrors, []); });
+after(async () => { await harness?.close(); });
+
+const savedContext = { academicYear: 2026, term: "term1", schoolName: "東小", grade: "6", className: "１組" };
+const changedContext = { ...savedContext, academicYear: 2027, term: "term2" };
+const legacy = { id: "legacy", assignmentMode: "attendance-mark", selectedTestId: "fixture", testName: "確認テスト",
+  questions: ["q"], modelAnswers: ["a"], classes: ["6-1"], answers: { "6-1": [{ no: 1, name: "児童", pageId: "" }] },
+  grades: { "6-1::1::0": { mark: "ok", score: 2 } }, files: [], pdfPages: [], lastSavedAt: 1100 };
+const stored = { ...legacy, id: "stored", reporting: { version: 1, classes: { "6-1": savedContext } } };
+
+// Keep the actual PDF.js render and IndexedDB saves in the lifecycle test.
+function syntheticPdf(name) {
+  const objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << >> >>",
+    "<< /Length 4 >>\nstream\nq\nQ\nendstream"];
+  let pdf = "%PDF-1.4\n";
+  const offsets = objects.map((object, index) => {
+    const offset = pdf.length;
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return `${String(offset).padStart(10, "0")} 00000 n \n`;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 5\n0000000000 65535 f \n${offsets.join("")}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return { name, mimeType: "application/pdf", buffer: Buffer.from(pdf) };
+}
+
+async function setupImport() {
+  await page.evaluate(({ schoolName, grade, className }) => {
+    localStorage.setItem("yutori_saved_tests_v1", JSON.stringify([{ id: "fixture", testName: "確認テスト", questions: ["q"], answers: ["a"] }]));
+    localStorage.setItem("yutori_rosters", JSON.stringify({ "6-1": [{ no: 1, name: "児童" }] }));
+    localStorage.setItem(GRADE_SETTINGS_KEY, JSON.stringify(["5", "6"]));
+    localStorage.setItem(CLASS_PROFILES_KEY, JSON.stringify({ "6-1": { schoolName, grade, className, group: "1", color: "grade3" } }));
+    openGrading(); showNewGradingLoad();
+  }, savedContext);
+}
+
+async function seed(...sessions) {
+  await page.evaluate(sessions => localStorage.setItem(sessionsKey(), JSON.stringify(sessions)), sessions);
+}
+
+test("new PDF requires a year and term before replacing active grading or saving a file", async () => {
+  await setupImport();
+  await seed(stored);
+  await page.evaluate(async () => {
+    await resumeGradingSession("stored");
+    gradingState.testSets.push({ id: "other-test", questions: ["別の問題"] });
+    gradingTestSet.append(new Option("別のテスト", "other-test"));
+    gradingState.rosters["6-2"] = [{ no: 1, name: "別クラスの児童" }];
+    document.getElementById("classChecks").innerHTML = '<label><input type="checkbox" value="6-2" checked>２組</label>';
+  });
+  const snapshot = () => page.evaluate(async () => {
+    const db = await openYutoriDb();
+    const files = await new Promise(resolve => { const request = db.transaction("pdfFiles").objectStore("pdfFiles").count(); request.onsuccess = () => resolve(request.result); });
+    db.close();
+    return { files, id: gradingState.sessionId, testId: gradingState.selectedTestId, classes: gradingState.classes, grades: gradingState.grades,
+      workflow: gradingState.workflowCompleted, activeFiles: gradingState.files, active: gradingState.reporting, saved: JSON.parse(localStorage.getItem(sessionsKey())) };
+  });
+  const before = await snapshot();
+  const year = page.locator("#gradingAcademicYear"), term = page.locator("#gradingTerm");
+  assert.equal(await term.count(), 1);
+  assert.equal(await term.inputValue(), "");
+  assert.equal(await year.inputValue(), await page.evaluate(() => {
+    const today = new Date(); return String(today.getMonth() < 3 ? today.getFullYear() - 1 : today.getFullYear());
+  }));
+  await page.locator("#gradingTestSet").selectOption("other-test");
+  await page.locator("#pdfInput").setInputFiles(syntheticPdf("another.pdf"));
+  await page.evaluate(() => processPdf());
+  assert.deepEqual(await snapshot(), before);
+  await term.selectOption("term3");
+  await year.fill("");
+  await page.evaluate(() => processPdf());
+  assert.deepEqual(await snapshot(), before);
+});
+
+test("real PDF import snapshots context, and resume and late PDF keep it after profile and original changes", async () => {
+  await setupImport();
+  assert.equal(await page.locator("#gradingAcademicYear").count(), 1);
+  await page.locator("#gradingAcademicYear").fill("2026");
+  await page.locator("#gradingTerm").selectOption("term1");
+  await page.locator("#pdfInput").setInputFiles(syntheticPdf("original.pdf"));
+  const initial = await page.evaluate(async () => {
+    await processPdf();
+    return JSON.parse(localStorage.getItem(sessionsKey()))[0];
+  });
+  assert.deepEqual(initial.reporting, { version: 1, classes: { "6-1": savedContext } });
+  assert.equal(initial.pdfPages.length, 1);
+  await page.evaluate(async id => {
+    localStorage.setItem("yutori_saved_tests_v1", JSON.stringify([{ id: "fixture", testName: "編集済", grade: "1", questions: ["別の問題"], answers: ["別の答え"] }]));
+    localStorage.setItem(CLASS_PROFILES_KEY, JSON.stringify({ "6-1": { schoolName: "西小", grade: "5", className: "桜組", group: "1" } }));
+    ensureRosters();
+    await resumeGradingSession(id);
+    openLatePdfModal(id);
+  }, initial.id);
+  assert.deepEqual(await page.evaluate(() => gradingState.reporting), initial.reporting);
+  await page.locator("#gradingAcademicYear").evaluate(field => { field.value = "2030"; });
+  await page.locator("#gradingTerm").evaluate(field => { field.value = "term3"; });
+  await page.locator("#latePdfInput").setInputFiles(syntheticPdf("late.pdf"));
+  const after = await page.evaluate(async () => {
+    await processLatePdf();
+    return JSON.parse(localStorage.getItem(sessionsKey()))[0];
+  });
+  assert.equal(after.id, initial.id);
+  assert.deepEqual(after.reporting, initial.reporting);
+  assert.deepEqual(after.questions, ["q"]);
+  assert.deepEqual(after.files.map(file => file.name), ["original.pdf", "late.pdf"]);
+  assert.equal(after.pdfPages.length, 2);
+  await page.evaluate(() => { openGrading(); showNewGradingLoad(); });
+  await page.locator("#gradingAcademicYear").fill("2026");
+  await page.locator("#gradingTerm").selectOption("term2");
+  await page.locator("#pdfInput").setInputFiles(syntheticPdf("next-term.pdf"));
+  const [later, earlier] = await page.evaluate(async () => {
+    await processPdf();
+    return JSON.parse(localStorage.getItem(sessionsKey()));
+  });
+  assert.notEqual(later.id, earlier.id);
+  assert.equal(later.selectedTestId, earlier.selectedTestId);
+  assert.deepEqual(earlier.reporting, initial.reporting);
+  assert.deepEqual(later.reporting.classes["6-1"], { academicYear: 2026, term: "term2", schoolName: "西小", grade: "5", className: "桜組" });
+});
+
+test("legacy resume and ordinary autosave do not invent reporting from the current class profile", async () => {
+  await setupImport();
+  await seed(stored, legacy);
+  const flags = await page.evaluate(async () => {
+    await resumeGradingSession("stored");
+    await resumeGradingSession("legacy");
+    saveGradingSessionNow();
+    return { active: gradingState.reporting, saved: JSON.parse(localStorage.getItem(sessionsKey())).map(item => [item.id, Object.hasOwn(item, "reporting")]) };
+  });
+  assert.deepEqual(flags, { active: undefined, saved: [["legacy", false], ["stored", true]] });
+});
+
+test("ordinary settings changes keep historic affiliation, while explicit class migration follows the new key and display name", async () => {
+  await setupImport();
+  await seed(stored, legacy);
+  const result = await page.evaluate(async () => {
+    await resumeGradingSession("stored");
+    openClassModal("6-1");
+    document.getElementById("classSchoolInput").value = "転校先";
+    document.getElementById("classGradeInput").value = "5";
+    document.getElementById("classNameInput").value = "設定だけの名前";
+    saveClassFromModal();
+    const setting = JSON.parse(localStorage.getItem(CLASS_PROFILES_KEY))["6-1"];
+    const beforeMigration = gradingState.reporting;
+    await migrateClassName("6-1", "east-sakura", "桜組");
+    return { setting, beforeMigration, active: gradingState.reporting, saved: JSON.parse(localStorage.getItem(sessionsKey())) };
+  });
+  assert.equal(result.setting.className, "設定だけの名前");
+  assert.equal(result.setting.schoolName, "転校先");
+  assert.deepEqual(result.beforeMigration, stored.reporting);
+  const expected = { version: 1, classes: { "east-sakura": { ...savedContext, className: "桜組" } } };
+  assert.deepEqual(result.active, expected);
+  assert.deepEqual(result.saved[0].reporting, expected);
+  assert.equal(result.saved[1].reporting, undefined);
+});
+
+test("metadata batch waits behind backup, then commits a single sessions write without touching timestamps or other records", async () => {
+  await seed(stored, legacy);
+  const result = await page.evaluate(async changed => {
+    clearTimeout(draftSaveTimer); draftSaveTimer = null;
+    await resumeGradingSession("stored");
+    const write = Storage.prototype.setItem, writes = [];
+    Storage.prototype.setItem = function(key, value) { writes.push(key); return write.call(this, key, value); };
+    try {
+      let release, settled = false;
+      const key = sessionsKey();
+      const backup = runExclusiveOperation("backup", () => new Promise(resolve => { release = resolve; }));
+      const updating = persistAssessmentContextUpdates({ stored: { "6-1": changed }, legacy: { "6-1": { ...changed, term: null } } }).then(() => { settled = true; });
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const held = { settled, writes: [...writes], active: gradingState.reporting };
+      release(); await backup; await updating;
+      return { held, writes, active: gradingState.reporting, after: JSON.parse(localStorage.getItem(key)) };
+    } finally { Storage.prototype.setItem = write; }
+  }, changedContext);
+  assert.deepEqual(result.held, { settled: false, writes: [], active: stored.reporting });
+  assert.deepEqual(result.writes, ["yutori_grading_sessions_v023"]);
+  assert.deepEqual(result.active, { version: 1, classes: { "6-1": changedContext } });
+  assert.deepEqual(result.after, [
+    { ...stored, reporting: result.active }, { ...legacy, reporting: { version: 1, classes: { "6-1": { ...changedContext, term: null } } } },
+  ]);
+});
+
+test("batch validation and quota failure leave storage and active reporting untouched for later autosave", async () => {
+  await seed(stored, legacy);
+  const result = await page.evaluate(async changed => {
+    await resumeGradingSession("stored");
+    const sessionKey = sessionsKey();
+    const write = Storage.prototype.setItem, read = () => JSON.parse(localStorage.getItem(sessionKey));
+    const rejection = request => request.then(() => "resolved", error => error.name);
+    const invalid = await rejection(persistAssessmentContextUpdates({ stored: { "6-1": changed }, deleted: { "6-1": changed } }));
+    Storage.prototype.setItem = function(key, value) {
+      if (key === sessionKey) throw new DOMException("Fixture quota reached", "QuotaExceededError");
+      return write.call(this, key, value);
+    };
+    let exhausted;
+    try { exhausted = await rejection(persistAssessmentContextUpdates({ stored: { "6-1": changed } })); }
+    finally { Storage.prototype.setItem = write; }
+    const before = { invalid, exhausted, active: gradingState.reporting, saved: read() };
+    saveGradingSessionNow();
+    return { before, after: read()[0].reporting };
+  }, changedContext);
+  assert.deepEqual(result.before, { invalid: "AssessmentContextError", exhausted: "QuotaExceededError", active: stored.reporting, saved: [stored, legacy] });
+  assert.deepEqual(result.after, stored.reporting);
+});
+
+test("a delayed grading autosave flushes before the edit and later grading uses updated reporting", async () => {
+  await seed(stored);
+  const result = await page.evaluate(async changed => {
+    await resumeGradingSession("stored");
+    gradingState.grades["6-1::1::0"] = { mark: "partial", score: 0.5 };
+    scheduleAutoSave();
+    await persistAssessmentContextUpdates({ stored: { "6-1": changed } });
+    const get = () => JSON.parse(localStorage.getItem(sessionsKey()))[0];
+    const flushed = get();
+    gradingState.grades["6-1::1::0"] = { mark: "ng", score: 0 };
+    scheduleAutoSave();
+    await new Promise(resolve => setTimeout(resolve, 400));
+    return { flushed, later: get() };
+  }, changedContext);
+  for (const [session, value] of [[result.flushed, { mark: "partial", score: 0.5 }], [result.later, { mark: "ng", score: 0 }]]) {
+    assert.deepEqual(session.grades, { "6-1::1::0": value });
+    assert.deepEqual(session.reporting, { version: 1, classes: { "6-1": changedContext } });
+    assert.ok(session.lastSavedAt > legacy.lastSavedAt);
+  }
+});
+
+test("restoring an old backup cancels queued edits, and a deliberate edit after reload can fill the missing context", async () => {
+  await seed(stored);
+  const during = await page.evaluate(async ({ legacy, changed }) => {
+    clearTimeout(draftSaveTimer); draftSaveTimer = null;
+    const key = sessionsKey();
+    const manifest = { formatVersion: 1, createdAt: "2026-10-01T01:02:03Z", appVersion: "v0.3.40",
+      counts: { localStorage: 1 }, localStorageKeys: [key],
+      indexedDB: { name: "YUTORI_DB", version: 2, stores: ["pdfFiles", "pdfPages"].map(name => ({ name, keyPath: "id", autoIncrement: false, indexes: [], count: 0 })) } };
+    const records = [{ type: "localStorage", source: "localStorage", key, value: JSON.stringify([legacy]) }];
+    const file = new File([await new Response(YutoriBackupArchive.createArchiveStream(manifest, records)).blob()], "old.yutori");
+    const directory = await navigator.storage.getDirectory();
+    const safetyHandle = await directory.getFileHandle("safety.yutori", { create: true });
+    let reloads = 0;
+    YutoriBackup.configure({ pickSaveFile: () => Promise.resolve(safetyHandle), reload: () => { reloads++; } });
+    const candidate = await YutoriBackup.inspectRestoreFile(file);
+    const safety = await YutoriBackup.saveSafetyBackup(candidate);
+    let archived;
+    await YutoriBackupArchive.readArchiveStream(await safetyHandle.getFile(), { onRecord: record => {
+      if (record.key === key) archived = JSON.parse(record.value);
+    } });
+    const queued = persistAssessmentContextUpdates({ stored: { "6-1": changed } }).then(() => "resolved", error => error.name);
+    YutoriBackup.setRestoreConfirmation(true);
+    await YutoriBackup.replaceWithCandidate(candidate, safety);
+    const blocked = await persistAssessmentContextUpdates({ legacy: { "6-1": changed } }).then(() => "resolved", error => error.name);
+    return { reloads, aborted: await queued, blocked, restored: JSON.parse(localStorage.getItem(key)), archived };
+  }, { legacy, changed: changedContext });
+  assert.deepEqual(during, { reloads: 1, aborted: "AbortError", blocked: "AbortError", restored: [legacy], archived: [stored] });
+  await page.reload(); await page.evaluate(() => yutoriAppInitialization);
+  const after = await page.evaluate(async changed => {
+    await resumeGradingSession("legacy");
+    await persistAssessmentContextUpdates({ legacy: { "6-1": changed } });
+    return JSON.parse(localStorage.getItem(sessionsKey()))[0];
+  }, changedContext);
+  assert.deepEqual(after, { ...legacy, reporting: { version: 1, classes: { "6-1": changedContext } } });
+});

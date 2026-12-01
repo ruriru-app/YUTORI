@@ -351,7 +351,11 @@ test("real PDF import persists nested original and page writes before a queued b
     objects.forEach((object, index) => { offsets.push(pdf.length); pdf += `${index + 1} 0 obj\n${object}\nendobj\n`; });
     const xref = pdf.length;
     pdf += `xref\n0 5\n0000000000 65535 f \n${offsets.slice(1).map(offset => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-    gradingState.files = [new File([pdf], "fixture.pdf", { type: "application/pdf" })];
+    const selected = new DataTransfer();
+    selected.items.add(new File([pdf], "fixture.pdf", { type: "application/pdf" }));
+    document.getElementById("pdfInput").files = selected.files;
+    document.getElementById("gradingAcademicYear").value = "2026";
+    document.getElementById("gradingTerm").value = "term1";
     gradingState.testSets = [{ id: "fixture", questions: ["one"], answers: ["answer"] }];
     gradingState.rosters = { "1組": [{ no: 1, name: "Fixture" }] };
     document.getElementById("classChecks").innerHTML = '<label><input type="checkbox" checked value="1組"></label>';
