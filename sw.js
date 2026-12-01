@@ -19,6 +19,7 @@ const APP_SHELL=[
   "./assets/pdfjs/pdf.worker.min.js",
   "./assets/yutori-sheet-geometry.js",
   "./assets/yutori-score-distribution.js",
+  "./assets/yutori-academic-years.js",
   "./assets/yutori-assessment-context.js",
   "./assets/yutori-class-identity.js",
   "./assets/yutori-grading-lifecycle.js",
