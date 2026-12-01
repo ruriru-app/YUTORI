@@ -5297,7 +5297,8 @@ function readSessionViews(){
 }
 function applyClassSettingsView(savedRosters,profiles){
   gradingState.rosters=Object.fromEntries(Object.entries(recordOrEmpty(savedRosters)).map(([name,people])=>[name,recordArray(people)]));
-  gradingState.classProfiles=Object.fromEntries(Object.entries(recordOrEmpty(profiles)).map(([name,profile])=>[name,recordOrEmpty(profile)]));
+  // A malformed stored profile is not an absent legacy profile for mark matching.
+  gradingState.classProfiles={...recordOrEmpty(profiles)};
   Object.keys(gradingState.rosters).forEach(className=>{
     if(!Object.hasOwn(gradingState.classProfiles,className)){
       Object.defineProperty(gradingState.classProfiles,className,{enumerable:true,configurable:true,writable:true,

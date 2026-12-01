@@ -56,7 +56,10 @@
     if (isReservedClassKey(key)) reject("reserved-class-key", "このクラスは保存された識別子が不正なため編集できません。");
     const profile = own(profiles, key);
     if (profile === undefined) reject("unknown-class", "編集するクラスが見つかりません。設定を開き直してください。");
-    if (!isRecord(profile) || ["schoolName", "grade", "className"].some(field => Object.hasOwn(profile, field) && typeof profile[field] !== "string")) {
+    const group = own(profile, "group");
+    if (!isRecord(profile) ||
+        ["schoolName", "grade", "className"].some(field => Object.hasOwn(profile, field) && typeof profile[field] !== "string") ||
+        (Object.hasOwn(profile, "group") && group !== null && typeof group !== "number" && typeof group !== "string")) {
       reject("invalid-class-profile", "このクラスは保存された設定の形式が正しくないため編集できません。");
     }
     return profile;

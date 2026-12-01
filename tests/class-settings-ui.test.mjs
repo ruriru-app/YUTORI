@@ -259,6 +259,19 @@ test("new reserved display names receive a safe key and unknown valid legacy gra
   assert.equal(dialogs.filter(([type]) => type === "confirm").length, 3);
 });
 
+test("the real form rejects an object-valued stored group without changing either raw storage value", async () => {
+  await seed({ ...profiles, "6-1": { ...first, group: { number: 1 } } });
+  const before = await read();
+  await open();
+  await page.locator("#classRosterInput").fill("2\t変更した合成児童");
+  await save().click();
+  await page.waitForFunction(() => !classSavePending);
+  assert.deepEqual(await read(), before);
+  assert.equal(await modal().isVisible(), true);
+  assert.match(await error().innerText(), /設定の形式が正しくない/);
+  assert.deepEqual(dialogs, []);
+});
+
 async function markPdf(groups) {
   const printer = await page.context().newPage();
   try {
@@ -286,6 +299,22 @@ async function importMarks(bytes, classes) {
       summary: document.getElementById("pdfSummary").textContent };
   });
 }
+
+test("a malformed present profile stops real mixed-class assignment but an absent legacy profile can use its key", async () => {
+  const rosters = { "6-1": [pupil], "6-2": [pupil] };
+  await seed({ "6-1": [], "6-2": second }, rosters);
+  const bytes = await markPdf([1, 2]);
+  const classes = ["6-1", "6-2"];
+  const malformed = await importMarks(bytes, classes);
+  assert.deepEqual(malformed.pages.map(({ mark, status, className }) => [mark, status, className]),
+    [[1, "class-unmatched", ""], [2, "class-unmatched", ""]]);
+  assert.match(malformed.summary, /要確認\s*2ページ/);
+
+  await seed({ "6-2": second }, rosters);
+  const absent = await importMarks(bytes, classes);
+  assert.deepEqual(absent.pages.map(({ mark, status, className }) => [mark, status, className]),
+    [[1, "assigned", "6-1"], [2, "assigned", "6-2"]]);
+});
 
 test("real marked PDFs resolve full-width class names, reject ambiguous groups, and only send new imports to review after renaming to 11組", async () => {
   await seed({ "6-1": { ...first, className: "１組" }, "6-2": second, twin: { ...first, grade: "5", className: "1組" } });

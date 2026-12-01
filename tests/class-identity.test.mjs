@@ -106,3 +106,18 @@ test("rejects missing, malformed and reserved legacy edit targets without changi
   assert.equal(Object.getPrototypeOf(profiles), Object.prototype);
   assert.equal(Object.prototype.group, undefined);
 });
+
+test("rejects malformed stored group types without rejecting missing, null or valid legacy strings", () => {
+  for (const group of [{ number: 1 }, [1], true]) {
+    const stored = { "6-1": profile("1組", { group }) };
+    const before = structuredClone(stored);
+    assert.throws(() => api.prepareClassEdit(stored, "6-1", profile("1組")), problem);
+    assert.deepEqual(stored, before);
+  }
+  const absent = api.prepareClassEdit({ "6-1": profile("1組") }, "6-1", profile("1組"));
+  const unknown = api.prepareClassEdit({ "6-1": profile("1組", { group: null }) }, "6-1", profile("1組"));
+  const legacy = api.prepareClassEdit({ "6-1": profile("1組", { group: "１" }) }, "6-1", profile("1組"));
+  assert.equal(absent.profile.group, 1);
+  assert.equal(unknown.profile.group, null);
+  assert.equal(legacy.profile.group, "１");
+});
