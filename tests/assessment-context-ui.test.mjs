@@ -83,6 +83,29 @@ test("new PDF requires a year and term before replacing active grading or saving
   assert.deepEqual(await snapshot(), before);
 });
 
+for (const failure of ["broken.pdf", "preference quota"]) test(`first import with ${failure} does not remember the suggestion or publish a session`,async()=>{
+  await setupImport();await seed(stored);await page.evaluate(()=>resumeGradingSession("stored"));
+  await page.locator("#gradingTerm").selectOption("term2");
+  const files=[syntheticPdf("first.pdf")];
+  if(failure==="broken.pdf")files.push({name:"broken.pdf",mimeType:"application/pdf",buffer:Buffer.from("not a PDF")});
+  await page.locator("#pdfInput").setInputFiles(files);
+  const result=await page.evaluate(async failure=>{
+    const key="yutori_academic_year_preferences_v1",write=Storage.prototype.setItem;
+    if(failure==="preference quota")Storage.prototype.setItem=function(k,v){
+      if(k===key)throw new DOMException("fixture quota","QuotaExceededError");
+      return write.call(this,k,v);
+    };
+    try{await processPdf();}finally{Storage.prototype.setItem=write;}
+    const db=await openYutoriDb();
+    const counts=await Promise.all(["pdfFiles","pdfPages"].map(store=>new Promise((resolve,reject)=>{
+      const req=db.transaction(store).objectStore(store).count();req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+    })));db.close();
+    return {book:localStorage.getItem(key),active:gradingState.sessionId,grades:gradingState.grades,
+      sessions:JSON.parse(localStorage.getItem(sessionsKey())),counts};
+  },failure);
+  assert.deepEqual(result,{book:null,active:"stored",grades:stored.grades,sessions:[stored],counts:[0,0]});
+});
+
 test("a dirty grading failure stops import before committing the untouched default",async()=>{
   await setupImport();await seed(stored);await page.evaluate(()=>resumeGradingSession("stored"));
   await page.locator("#gradingTerm").selectOption("term2");

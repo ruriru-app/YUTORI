@@ -6251,7 +6251,7 @@ async function renderPdfFile(file,fileIndex,sessionId,options={}){
   const rendered=[];
   try{
     for(let pageNumber=1;pageNumber<=pdf.numPages;pageNumber++){
-      const progressText=`PDFを画像へ変換中：${fileIndex+1}/${Math.max(gradingState.files.length,fileIndex+1)}ファイル・${pageNumber}/${pdf.numPages}ページ`;
+      const progressText=`PDFを画像へ変換中：${fileIndex+1}/${options.fileCount??Math.max(gradingState.files.length,fileIndex+1)}ファイル・${pageNumber}/${pdf.numPages}ページ`;
       if(typeof options.onProgress==="function")options.onProgress(progressText);else pdfSummary.textContent=progressText;
       const page=await pdf.getPage(pageNumber);
       const baseViewport=page.getViewport({scale:1});
@@ -6269,7 +6269,7 @@ async function renderPdfFile(file,fileIndex,sessionId,options={}){
       const id=`${options.idPrefix||"f"}${fileIndex}-p${pageNumber}`;
       const metadata={id,fileIndex,fileName:file.name,pageNumber,width:canvas.width,height:canvas.height,...markData};
       await savePdfPageToIndexedDB(sessionId,metadata,blob,options.operation);
-      gradingState.pageImageUrls[id]=URL.createObjectURL(blob);
+      (options.pageImageUrls??gradingState.pageImageUrls)[id]=URL.createObjectURL(blob);
       rendered.push(metadata);
       page.cleanup();
     }
@@ -6427,38 +6427,32 @@ async function processPdfUnlocked(operation,label,term){
   try{reporting=YutoriAssessmentContext.createReporting(classes,gradingState.classProfiles,{academicYear,term});}
   catch(error){alert(error.message);return}
   savePendingGradingSession();
-  try{await commitGradingAcademicYear(label,operation)}
-  catch(error){alert(`年度を保存できませんでした。${error.message}`);return}
   const loadButton=document.getElementById("processPdfButton");
   loadButton.disabled=true;
   loadButton.textContent="PDFを読み込み中…";
   pdfSummary.classList.add("is-loading");
   pdfSummary.classList.remove("complete");
-  revokePdfPageUrls();
-  Object.assign(gradingState,{testSets:[test],selectedTestId:test.id,classes,files,reporting,gradingLifecycle:undefined});
-  gradingState.sessionId=`session-${Date.now()}`;
-  gradingState.status="in-progress";
-  gradingState.grades={};
-  gradingState.issues=[];
-  gradingState.workflowCompleted={};
-  gradingState.currentWorkflowStep=1;
-  gradingState.q=0;
-  gradingState.questionScores=[];
-  gradingState.gradeColumns=Math.min(Number(gradingState.gradeColumns)||5,5);
-  gradingState.pdfPages=[];
-  gradingState.ignoredPageIds=[];
-  gradingState.dragPageId="";
-  gradingState.gradeHistory=[];
-  gradingState.gradingScope="all";
-  gradingState.activeLateBatchId="";
-  localStorage.setItem("yutori_grades_v021","{}");
-  let loadSucceeded=false;
+  const sessionId=`session-${Date.now()}`,pdfPages=[],pageImageUrls={};
+  let loadSucceeded=false,activated=false;
   try{
-    await savePdfFilesToIndexedDB(gradingState.sessionId,gradingState.files,operation);
-    for(let fileIndex=0;fileIndex<gradingState.files.length;fileIndex++){
-      const pages=await renderPdfFile(gradingState.files[fileIndex],fileIndex,gradingState.sessionId,{operation});
-      gradingState.pdfPages.push(...pages);
+    // Decode into the candidate session's assets, not the active grading view.
+    await savePdfFilesToIndexedDB(sessionId,files,operation);
+    for(let fileIndex=0;fileIndex<files.length;fileIndex++){
+      const pages=await renderPdfFile(files[fileIndex],fileIndex,sessionId,{operation,fileCount:files.length,pageImageUrls});
+      pdfPages.push(...pages);
     }
+    if(!pdfPages.length)throw new Error("PDFに答案ページがありません。");
+    savePendingGradingSession();
+    try{await commitGradingAcademicYear(label,operation)}
+    catch(error){throw new Error(`年度を保存できませんでした。${error.message}`)}
+
+    localStorage.setItem("yutori_grades_v021","{}");
+    revokePdfPageUrls();
+    Object.assign(gradingState,{testSets:[test],selectedTestId:test.id,classes,files,reporting,gradingLifecycle:undefined,
+      sessionId,status:"in-progress",grades:{},issues:[],workflowCompleted:{},currentWorkflowStep:1,q:0,questionScores:[],
+      gradeColumns:Math.min(Number(gradingState.gradeColumns)||5,5),pdfPages,pageImageUrls,
+      ignoredPageIds:[],dragPageId:"",gradeHistory:[],gradingScope:"all",activeLateBatchId:""});
+    activated=true;
     assignPdfPagesToRoster();
     gradingEntryView.style.display="none";loadView.style.display="";reviewView.style.display="none";mainGradeView.style.display="none";
     gradingState.workflowCompleted={...(gradingState.workflowCompleted||{}),1:true};
@@ -6470,8 +6464,9 @@ async function processPdfUnlocked(operation,label,term){
     document.getElementById("openReviewButton")?.classList.add("show");
   }catch(error){
     console.error(error);
-    gradingState.workflowCompleted={};
-    await deleteSessionAssetsFromIndexedDB(gradingState.sessionId,operation);
+    if(activated){gradingState.workflowCompleted={};revokePdfPageUrls()}
+    else Object.values(pageImageUrls).forEach(url=>URL.revokeObjectURL(url));
+    await deleteSessionAssetsFromIndexedDB(sessionId,operation);
     pdfSummary.textContent="PDFを読み込めませんでした。";
     alert(`PDFの読み込みに失敗しました。\n${error?.message||error}`);
   }finally{
