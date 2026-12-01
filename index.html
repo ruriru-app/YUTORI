@@ -4038,6 +4038,7 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
 <script src="assets/yutori-sheet-geometry.js"></script>
 <script src="assets/yutori-score-distribution.js"></script>
 <script src="assets/yutori-assessment-context.js"></script>
+<script src="assets/yutori-results-export.js"></script>
 <script src="assets/yutori-backup-archive.js"></script>
 <script src="assets/yutori-backup-storage.js"></script>
 <script src="assets/yutori-backup.js"></script>
@@ -7518,6 +7519,13 @@ function returnClassStats(session,className,person,scope="class"){
   return {average,rank,count:rankingRows.length};
 }
 function formatReturnScore(value){const number=Number(value||0);return Number.isInteger(number)?String(number):String(Math.round(number*10)/10)}
+const resultsExportAdapters=Object.freeze({
+  title:session=>testTileTitle(session),
+  maximum:returnMaximumScore,
+  result:calculateStudentResult,
+  points:studentQuestionScore,
+  formatScore:formatReturnScore
+});
 function returnQuestionRect(session,q,pageId=""){
   const count=(value,fallback)=>Number.isInteger(Number(value))&&Number(value)>0?Number(value):fallback;
   const rows=count(session.rows,10),cols=count(session.cols,3),layout={...session,rows,cols};
