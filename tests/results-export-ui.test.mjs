@@ -240,6 +240,77 @@ test("year and affiliation recovery works before any scope exists and preserves 
     { ...orphan, reporting: { version: 1, classes: { gone: { ...east, className: "４組" } } } } ]);
 });
 
+test("repair remains global before scope, then excludes known foreign boundaries and clears hidden checks", async () => {
+  const wrongSchool = testSession("repair-west", "別の学校", { one: { ...west, academicYear: null } });
+  const wrongGrade = testSession("repair-grade", "別の学年", { one: { ...east, grade: "5", academicYear: null } });
+  const wrongYear = testSession("repair-year", "別の年度", { one: { ...east, academicYear: 2025, className: "" } });
+  const wrongRaw = testSession("repair-raw", "別の学校・無効な学期", { one: { ...west, term: "invalid" } });
+  const incomplete = testSession("repair-label", "表示名未設定", { one: { ...east, className: "" } });
+  const orphan = testSession("repair-orphan", "所属の手掛かりなし", { one: east });
+  delete orphan.reporting;
+  await seed(a, wrongSchool, wrongGrade, wrongYear, wrongRaw, incomplete, orphan);
+  await openResults();
+  await repairToggle().click();
+  assert.equal(await repair().getByRole("checkbox").count(), 6);
+  await choose(repair(), /別の学校 —/).check();
+  await choose(repair(), /別の学年/).check();
+  await choose(repair(), /別の年度/).check();
+  await choose(repair(), /所属の手掛かりなし/).check();
+
+  await setScope();
+  assert.equal(await repair().getByRole("checkbox").count(), 2);
+  assert.equal(await choose(repair(), /表示名未設定/).count(), 1);
+  assert.equal(await choose(repair(), /所属の手掛かりなし/).isChecked(), true);
+  assert.equal(await choose(matches(), /表示名未設定/).count(), 0);
+  await repair().getByRole("button", { name: "選択した区分を設定" }).click();
+  assert.equal(await editor().getByLabel("学校名", { exact: true }).count(), 1);
+  assert.match(await editor().innerText(), /所属の手掛かりなし/);
+  await cancel().click();
+  for (const session of [wrongSchool, wrongGrade, wrongYear, wrongRaw]) {
+    await page.evaluate(id => openResultsContextEditor([JSON.stringify([id, "one"])]), session.id);
+    assert.equal(await editor().isVisible(), false, `${session.id} must not open an editor outside the selected scope`);
+  }
+  await page.evaluate(ids => openResultsContextEditor(ids.map(id => JSON.stringify([id, "one"]))), [orphan.id, wrongSchool.id]);
+  assert.equal(await editor().isVisible(), false, "an out-of-scope batch must not silently edit a subset");
+
+  await filters().getByLabel("学校", { exact: true }).selectOption("西小");
+  assert.equal(await choose(repair(), /別の学校 —/).isChecked(), false);
+  assert.equal(await choose(repair(), /表示名未設定/).count(), 0);
+  await filters().getByLabel("学校", { exact: true }).selectOption("東小");
+  await filters().getByLabel("学年", { exact: true }).selectOption("5");
+  assert.equal(await choose(repair(), /別の学年/).isChecked(), false);
+  await filters().getByLabel("学年", { exact: true }).selectOption("6");
+  await filters().getByLabel("年度", { exact: true }).selectOption("2025");
+  assert.equal(await choose(repair(), /別の年度/).isChecked(), false);
+});
+
+test("confirmed selections with unset terms can be edited in one batch without changing an unchecked sibling", async () => {
+  const unsetEast = { ...east, term: null }, unsetSecond = { ...second, term: null };
+  const x = testSession("bulk-a", "区分一括 A", { one: unsetEast, two: unsetSecond });
+  const y = testSession("bulk-b", "区分一括 B", { one: unsetEast });
+  await seed(x, y);
+  await openScope();
+  const bulk = selected().getByRole("button", { name: "選択した区分を一括設定", exact: true });
+  assert.equal(await bulk.count(), 1, "confirmed selections need their own bulk editor");
+  assert.equal(await bulk.isDisabled(), true);
+  await choose(matches(), /区分一括 A.*１組.*学期未設定/).check();
+  await choose(matches(), /区分一括 B.*学期未設定/).check();
+  await bulk.click();
+  assert.equal(await editor().getByLabel("クラス表示名", { exact: true }).count(), 2);
+  assert.equal(await editor().getByLabel("年度", { exact: true }).inputValue(), "2026");
+  assert.equal(await editor().getByLabel("学期", { exact: true }).inputValue(), "unknown");
+  await editor().getByLabel("学期", { exact: true }).selectOption("term2");
+  await save().click();
+  await editor().waitFor({ state: "hidden" });
+  assert.deepEqual((await preview().getByRole("columnheader").allTextContents()).slice(3),
+    ["区分一括 A（２学期・10点満点）", "区分一括 B（２学期・10点満点）"]);
+  assert.equal(await choose(matches(), /区分一括 A.*２組.*学期未設定/).isChecked(), false);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem(sessionsKey()))), [
+    { ...x, reporting: { version: 1, classes: { one: { ...east, term: "term2" }, two: unsetSecond } } },
+    { ...y, reporting: { version: 1, classes: { one: { ...east, term: "term2" } } } },
+  ]);
+});
+
 test("editing selected context respects cancellation, quota failure and backup exclusion, then removes moved selections", async () => {
   await seed(a, b, previousYear);
   await openScope();

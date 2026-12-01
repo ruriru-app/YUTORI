@@ -4126,7 +4126,7 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
     </details>
     <details id="resultsExportRepair" class="results-export-panel">
       <summary id="resultsExportRepairSummary">年度未設定・所属未確定のデータ</summary>
-      <p>出力するには年度と所属を確定してください。ここでは出力範囲を選ぶ前でも未設定のデータを探せます。</p>
+      <p>出力するには年度と所属を確定してください。出力範囲を選ぶ前はすべて、選んだ後はその範囲と矛盾しない未設定のデータを表示します。</p>
       <ul id="resultsExportRepairList" class="results-export-list"></ul>
       <div class="results-export-actions">
         <button id="resultsExportEditRepair" type="button" class="secondary" onclick="openResultsContextEditor(resultsExportRepairKeys)" disabled>選択した区分を設定</button>
@@ -4135,7 +4135,10 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
     <section id="resultsExportSelected" class="results-export-panel" aria-labelledby="resultsExportSelectedHeading">
       <div class="results-export-panel-head">
         <h3 id="resultsExportSelectedHeading">選択済み</h3>
-        <span id="resultsExportSelectedCount"></span>
+        <div class="results-export-actions">
+          <span id="resultsExportSelectedCount"></span>
+          <button id="resultsExportEditSelected" type="button" class="secondary" onclick="openResultsContextEditor(resultsExportState.selectedKeys)" disabled>選択した区分を一括設定</button>
+        </div>
       </div>
       <ul id="resultsExportSelectedList" class="results-export-list"></ul>
     </section>
@@ -5584,10 +5587,6 @@ function resultsExportReplaceSnapshot(candidates,{checkChanges=false}={}){
   resultsExportReady=true;
   const activeIds=new Set([...selectedKeys].map(key=>current.get(key)?.sessionId));
   resultsExportState.columnOrder=resultsExportState.columnOrder.filter(id=>activeIds.has(id));
-  for(const key of resultsExportRepairKeys){
-    const candidate=current.get(key);
-    if(!candidate||resultsExportConfirmed(candidate)||!resultsExportCanEdit(candidate))resultsExportRepairKeys.delete(key);
-  }
   return messages;
 }
 async function openResultsExport(){
@@ -5615,10 +5614,16 @@ function resultsExportReadError(error){
 }
 function resultsExportGroups(){
   const {scope,filters,candidates}=resultsExportState;
-  const usable=resultsExportReady?candidates:[];
-  const groups=YutoriResultsExport.filterCandidates(usable.filter(candidate=>resultsExportConfirmed(candidate)&&resultsExportHasIdentity(candidate)),{...scope,...filters});
-  // Repair is intentionally available even without a scope or current profile.
-  return {...groups,repair:usable.filter(candidate=>!resultsExportConfirmed(candidate)&&resultsExportCanEdit(candidate))};
+  const usable=resultsExportReady?candidates.filter(resultsExportHasIdentity):[];
+  const {matches,others,unassigned}=YutoriResultsExport.filterCandidates(usable,{...scope,...filters});
+  // Once scoped, reuse the partition's independently known boundaries. An
+  // exact boundary match with a missing class label still needs repair.
+  const inScope=resultsExportHasScope(scope)?new Set([...unassigned,...matches,...others]):null;
+  return {
+    matches:matches.filter(resultsExportConfirmed),
+    others:others.filter(resultsExportConfirmed),
+    repair:usable.filter(candidate=>(!inScope||inScope.has(candidate))&&!resultsExportConfirmed(candidate)&&resultsExportCanEdit(candidate))
+  };
 }
 function setResultsExportScope(field,value){
   const state=resultsExportState,next=field==="academicYear"?(value?Number(value):null):value;
@@ -5736,6 +5741,7 @@ function renderResultsExportSelected(){
     .sort((a,b)=>columnOrder.indexOf(a.sessionId)-columnOrder.indexOf(b.sessionId)):[];
   const host=resultsEl("resultsExportSelectedList");
   resultsEl("resultsExportSelectedCount").textContent=`${rows.length}件・${new Set(rows.map(row=>row.sessionId)).size}列`;
+  resultsEl("resultsExportEditSelected").disabled=resultsExportLoading||resultsExportDownloading||!rows.length||!rows.every(resultsExportCanEdit);
   host.replaceChildren(...(rows.length?rows.map(candidate=>{
     const item=document.createElement("li"),label=resultsExportLabel(candidate),actions=document.createElement("div");
     item.className="results-export-selected-row";actions.className="results-export-actions";
@@ -5808,6 +5814,8 @@ function renderResultsExport(){
   renderResultsExportCandidates("resultsExportOtherList",groups.others,"該当するデータはありません。");
   resultsEl("resultsExportOthers").open=resultsExportState.otherOpen;
   resultsEl("resultsExportOthersSummary").textContent=`その他（${groups.others.length}件）`;
+  const visibleRepairKeys=new Set(groups.repair.map(({key})=>key));
+  for(const key of resultsExportRepairKeys)if(!visibleRepairKeys.has(key))resultsExportRepairKeys.delete(key);
   renderResultsExportCandidates("resultsExportRepairList",groups.repair,"設定できるデータはありません。",true);
   resultsEl("resultsExportRepairSummary").textContent=`年度未設定・所属未確定のデータ（${groups.repair.length}件）`;
   resultsEl("resultsExportEditRepair").disabled=busy||!resultsExportReady||!resultsExportRepairKeys.size;
@@ -5820,10 +5828,13 @@ function renderResultsExport(){
 }
 function openResultsContextEditor(keys){
   const dialog=resultsEl("resultsContextEditor");
-  if(dialog.open||!resultsExportReady||resultsExportDownloading||resultsExportLoading)return;
+  if(dialog.open||!resultsExportReady||resultsExportDownloading||resultsExportLoading||
+    !resultsEl("resultsExportScreen").classList.contains("active"))return;
   const selected=new Set(keys);
-  const rows=resultsExportState.candidates.filter(row=>selected.has(row.key)&&resultsExportCanEdit(row));
-  if(!rows.length)return;
+  const {matches,others,repair}=resultsExportGroups();
+  const rows=[...matches,...others,...repair].filter(row=>selected.has(row.key)&&resultsExportCanEdit(row));
+  // Do not silently apply a requested batch to a different subset.
+  if(!rows.length||rows.length!==selected.size)return;
   const years=new Set(rows.map(row=>row.contextRead.context?.academicYear??null));
   const terms=new Set(rows.map(row=>row.contextRead.context?.term??null));
   resultsEl("resultsContextYear").value=years.size===1?([...years][0]??""):"";
