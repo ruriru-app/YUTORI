@@ -7178,7 +7178,7 @@ function openClassModal(className=""){
   if(isEditing){
     try{readClassEditData(className)}catch(error){showClassModalError(classSaveErrorMessage(error));return}
   }
-  requestAnimationFrame(()=>schoolInput.focus());
+  schoolInput.focus();
 }
 function closeClassModal(){
   if(classSavePending)return;

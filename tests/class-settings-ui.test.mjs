@@ -259,6 +259,32 @@ test("new reserved display names receive a safe key and unknown valid legacy gra
   assert.equal(dialogs.filter(([type]) => type === "confirm").length, 3);
 });
 
+test("opening the class dialog does not steal focus when the user starts entering the class name", async () => {
+  await seed();
+  const initialFocus = await page.evaluate(() => {
+    const nativeFrame = window.requestAnimationFrame;
+    const openingFrames = [];
+    document.getElementById("classNameInput").addEventListener("focus", () => {
+      // A delayed opening frame can run after focus moves but before text is inserted.
+      queueMicrotask(() => openingFrames.forEach(callback => callback(performance.now())));
+    }, { once: true });
+    window.requestAnimationFrame = callback => openingFrames.push(callback);
+    try { openClassModal(); }
+    finally { window.requestAnimationFrame = nativeFrame; }
+    return document.activeElement.id;
+  });
+  const school = page.locator("#classSchoolInput");
+  await school.fill(first.schoolName);
+  await page.locator("#classGradeInput").selectOption("6");
+  await nameInput().fill("新クラス");
+  assert.deepEqual([await school.inputValue(), await nameInput().inputValue()], [first.schoolName, "新クラス"]);
+  assert.equal(initialFocus, "classSchoolInput");
+  await save().click();
+  await modal().waitFor({ state: "hidden" });
+  const added = Object.values(JSON.parse((await read()).profiles)).find(profile => profile.className === "新クラス");
+  assert.equal(added?.schoolName, first.schoolName);
+});
+
 test("the real form rejects an object-valued stored group without changing either raw storage value", async () => {
   await seed({ ...profiles, "6-1": { ...first, group: { number: 1 } } });
   const before = await read();
