@@ -50,9 +50,12 @@ async function seed(...sessions) {
     localStorage.setItem(CLASS_PROFILES_KEY, JSON.stringify({ k: profile }));
     openGrading();
   }, { sessions, profile: reporting.classes.k });
+  await resumeMenu().click();
+  await active().waitFor({state:"visible"});
 }
 const active = () => page.locator("#resumeList");
-const finishedToggle = count => page.getByText(`終了済み（${count}件）`, { exact: true });
+const finishedToggle = () => page.getByRole("button",{ name:"終了した採点を確認する",exact:true });
+const resumeMenu = () => page.getByRole("button",{ name:"採点を再開する",exact:true });
 const item = title => page.locator(".resume-item").filter({ has: page.locator(".resume-title").getByText(title, { exact: true }) });
 const move = title => item(title).getByRole("button", { name: "採点を完了", exact: true });
 const reopen = title => item(title).getByRole("button", { name: "採点を再開するに戻す", exact: true });
@@ -95,7 +98,7 @@ test("grading entry separates finished work while preserving scores, pupils, blo
   assert.deepEqual(baseline.shelf, ["missing"]);
   assert.deepEqual(baseline.pdf.map(item => item.blob), ["synthetic bytes", "synthetic image"]);
   assert.equal(await active().locator(".resume-item").count(), 3);
-  assert.equal(await finishedToggle(0).evaluate(summary => summary.parentElement.open), false);
+  assert.equal(await finishedToggle().getAttribute("aria-pressed"), "false");
   assert.match(await item("欠席あり").innerText(), /1組 02 合成児童/);
   assert.doesNotMatch((await active().locator(".resume-missing-names").allTextContents()).join("、"), /合成小学校|6年/);
   assert.match(await item("全員採点済み").innerText(), /未受験・答案なし 0名/);
@@ -103,7 +106,7 @@ test("grading entry separates finished work while preserving scores, pupils, blo
   assert.ok((await item("答案なし").innerText()).includes(hostile));
   await page.getByRole("button", { name: "新しく採点を始める", exact: true }).click();
   assert.equal(await page.locator("#loadView").isVisible(), true);
-  await page.evaluate(() => openGrading());
+  await resumeMenu().click();
 
   assert.match(await finishThroughUi("欠席あり", false), /未受験・答案なし\s*1名/);
   assert.deepEqual(await stored(), [absent, missing, complete]);
@@ -111,15 +114,16 @@ test("grading entry separates finished work while preserving scores, pupils, blo
     assert.match(await finishThroughUi(title), new RegExp(`未受験・答案なし\\s*${count}名`));
   }
   assert.equal(await active().locator(".resume-item").count(), 0);
-  assert.equal(await finishedToggle(3).evaluate(summary => summary.parentElement.open), false);
+  assert.equal(await finishedToggle().getAttribute("aria-pressed"), "false");
   assert.deepEqual((await stored()).map(session => session.gradingLifecycle.state), ["finished", "finished", "finished"]);
   assert.deepEqual(await snapshot(), baseline);
   await finishedToggle(3).click();
   assert.equal(await item("答案なし").getByRole("button", { name: "個別のPDF読込", exact: true }).count(), 0);
   for (const title of ["欠席あり", "答案なし", "全員採点済み"]) {
     await reopen(title).click();
-    await item(title).getByRole("button", { name: "採点を完了", exact: true }).waitFor();
+    await item(title).waitFor({state:"detached"});
   }
+  await resumeMenu().click();
   assert.equal(await active().locator(".resume-item").count(), 3);
   assert.equal(await item("答案なし").getByRole("button", { name: "個別のPDF読込", exact: true }).isVisible(), true);
   assert.deepEqual((await stored()).map(session => session.gradingLifecycle.state), ["active", "active", "active"]);
@@ -127,12 +131,13 @@ test("grading entry separates finished work while preserving scores, pupils, blo
 });
 
 test("identically named tests and classes show distinct card and late group headings but short pupil names",async()=>{
-  const five={...absent,id:"five",classes:["f"],answers:{f:absent.answers.k}};
+  const five={...absent,id:"five",classes:["f"],answers:{f:absent.answers.k},reporting:{version:1,classes:{f:{...reporting.classes.k,grade:"5"}}}};
   await seed(absent,five);
   await page.evaluate(()=>{
     localStorage.setItem(CLASS_PROFILES_KEY,JSON.stringify({k:{schoolName:"合成小学校",grade:"6",className:"1組"},
       f:{schoolName:"合成小学校",grade:"5",className:"1組"}}));openGrading();
   });
+  await resumeMenu().click();
   const cards=active().locator(".resume-item");
   assert.deepEqual(await cards.locator(".resume-missing-names").allTextContents(),["1組 02 合成児童","1組 02 合成児童"]);
   const headings=await cards.locator(".resume-classes").allTextContents();
@@ -296,7 +301,7 @@ test("a failed lifecycle-only write displays an error and is retryable without t
   assert.deepEqual(await stored(), [complete]);
   assert.deepEqual(await page.evaluate(() => [gradingSavePending, autoSaveTimer]), [false, null]);
   await finishThroughUi("全員採点済み");
-  await finishedToggle(1).waitFor();
+  await move("全員採点済み").waitFor({state:"detached"});
   assert.equal((await stored())[0].lastSavedAt, 7);
   assert.equal((await stored())[0].gradingLifecycle.state, "finished");
 });
@@ -360,6 +365,8 @@ test("rapid moves behind actual backup share one write and do not block backup's
 test("replacement cancels queued moves and restores finished and legacy active records from a real backup", async () => {
   const archived = [{ ...complete, gradingLifecycle: finished }, absent];
   await seed(...archived);
+  await page.getByRole("button",{name:"新しく採点を始める",exact:true}).click();
+  await page.locator("#pdfInput").setInputFiles(blankPdf());
   const result = await page.evaluate(async current => {
     const root = await navigator.storage.getDirectory();
     const archive = await root.getFileHandle("lifecycle-original.yutori", { create: true });
@@ -373,17 +380,21 @@ test("replacement cancels queued moves and restores finished and legacy active r
     const candidate = await YutoriBackup.inspectRestoreFile(file);
     const safety = await YutoriBackup.saveSafetyBackup(candidate);
     const move = setGradingLifecycle(current.id, "finished").then(() => "resolved", error => error.name);
+    const importing=processPdf().then(()=>"resolved",error=>error.name);
+    const locked=[...document.querySelectorAll("[data-grading-mode]")].map(b=>b.disabled);
     YutoriBackup.setRestoreConfirmation(true);
     await YutoriBackup.replaceWithCandidate(candidate, safety);
-    return { backedUp: backup.ok, reloads, aborted: await move };
+    return { backedUp: backup.ok, reloads, aborted: await move,importing:await importing,locked,
+      unlocked:[...document.querySelectorAll("[data-grading-mode]")].map(b=>!b.disabled) };
   }, missing);
-  assert.deepEqual(result, { backedUp: true, reloads: 1, aborted: "AbortError" });
+  assert.deepEqual(result, { backedUp: true, reloads: 1, aborted: "AbortError",importing:"AbortError",locked:[true,true,true],unlocked:[true,true,true] });
   await page.reload();
   await page.evaluate(async () => { await yutoriAppInitialization; openGrading(); });
+  await resumeMenu().click();
   assert.deepEqual(await stored(), archived);
   assert.equal(await active().locator(".resume-item").count(), 1);
   assert.equal(await move("欠席あり").isVisible(), true);
-  assert.equal(await finishedToggle(1).evaluate(summary => summary.parentElement.open), false);
+  assert.equal(await finishedToggle().getAttribute("aria-pressed"), "false");
 });
 
 for (const width of [320, 1200]) test(`grading entry fits ${width}px with long missing names and tappable controls`, async () => {
@@ -396,6 +407,7 @@ for (const width of [320, 1200]) test(`grading entry fits ${width}px with long m
   await finishedToggle(1).click();
   assert.equal(await reopen("答案なし").isVisible(), true);
   await reopen("答案なし").click();
+  await resumeMenu().click();
   await move("答案なし").waitFor({ state: "visible" });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });

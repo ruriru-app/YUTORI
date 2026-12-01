@@ -60,7 +60,8 @@ test("hostile restored settings remain text and ordinary delete actions preserve
   assert.equal(grading,"ok");
   await page.evaluate(()=>{saveGradingSessionNow();renderOutputSessionCards();document.querySelector("#outputSessionCards .secondary").click();});
   assert.equal(await page.evaluate(()=>outputLibraryState.shelvedIds.has("'-localStorage.clear()-'")),true);
-  await page.evaluate(()=>{document.querySelector("#outputSessionCatalog .secondary").click();openGrading();renderResumeList();});
+  await page.evaluate(()=>{document.querySelector("#outputSessionCatalog .secondary").click();openGrading();});
+  await page.getByRole("button",{name:"採点を再開する",exact:true}).click();
   await page.locator(".resume-delete").click();
   assert.equal(await page.evaluate(()=>localStorage.getItem("mitori_fixture")),"foreign");
   await page.evaluate(()=>confirmDeleteSession());

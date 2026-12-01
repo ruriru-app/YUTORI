@@ -1,0 +1,49 @@
+/* Entry navigation and forms only: the grading canvas and printed pages keep their own layout. */
+.grading-entry-menu > div { margin-bottom: 16px }
+.grading-entry-menu button { width:100%; min-height:44px; text-align:left; padding:10px 13px; color:var(--brown); background:#fff; border:1px solid var(--line); border-radius:12px; font-weight:800 }
+.grading-entry-menu button[aria-pressed=true] { background:var(--mint); border-color:#bb7745; box-shadow:inset 4px 0 #aa6331 }
+.grading-entry-menu p { margin:5px 4px 0; font-size:12px; line-height:1.55; color:var(--muted) }
+.grading-entry-menu button:disabled { opacity:.6; cursor:wait }
+.workspace-shell.grading-mode:has(#loadView:not([style*="none"]),#gradingEntryView:not([style*="none"])) .workspace-scroll { touch-action:pan-y }
+#loadView,#gradingEntryView { max-width:100%; min-width:0; height:100%; min-height:0; overflow:auto; touch-action:pan-y }
+.grading-import-form .special-sidebar-section { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 16px; background:#fff }
+.grading-import-form .special-sidebar-section > :not(label),.grading-import-form .special-sidebar-section > label:first-of-type,.grading-import-form .pdf-file-field { grid-column:1/-1 }
+.grading-import-form input,.grading-import-form select,.grading-import-form details { min-width:0; max-width:100% }
+.grading-import-form .class-picker { position:static }
+.grading-import-form .sidebar-class-checks { position:static; max-height:200px; width:auto }
+.grading-catalog-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; flex:1; min-height:0 }
+#gradingEntryView { display:flex; flex-direction:column; gap:12px; overflow:hidden }
+#gradingCatalogFilters,#gradingCatalogResults { padding:16px; border:1px solid var(--line); border-radius:14px; background:#fff; min-width:0; min-height:0 }
+#gradingCatalogFilters { overflow:auto }
+#gradingCatalogFilters h3,#gradingCatalogResults h3 { margin:0; color:var(--brown); font-size:17px }
+#gradingFilterForm { margin-top:12px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:12px }
+#gradingFilterForm label { display:grid; gap:4px; min-width:0; font-size:12px; font-weight:800; color:var(--brown) }
+#gradingFilterForm select,#gradingFilterForm input { width:100%; min-width:0; height:40px }
+#gradingFilterForm .wide { grid-column:1/-1 }
+#gradingCatalogResults { display:flex; flex-direction:column; gap:10px }
+.grading-results-head { display:flex; justify-content:space-between; align-items:center; gap:6px }
+#gradingResultsCount { font-weight:800; white-space:nowrap; color:var(--brown); background:var(--mint); border-radius:12px; padding:3px 9px }
+#gradingCatalogScroll { flex:1; min-height:0; overflow:auto; overscroll-behavior-y:contain; touch-action:pan-y; scrollbar-gutter:stable; overflow-wrap:anywhere }
+#gradingCatalogScroll [hidden] { display:none }
+#gradingCatalogScroll .resume-item,#gradingCatalogScroll .resume-heading,#gradingCatalogScroll .resume-title,#gradingCatalogScroll .resume-classes { min-width:0; overflow-wrap:anywhere; white-space:normal }
+#gradingCatalogScroll .resume-list { max-height:none; overflow:visible }
+#gradingCatalogScroll .resume-item { padding:12px; background:#fffdfa }
+#gradingCatalogScroll .resume-heading { display:grid; gap:4px }
+#gradingCatalogScroll .resume-title { font-size:15px }
+#gradingCatalogScroll .resume-classes { font-size:12px }
+#gradingCatalogScroll .resume-meta-row,#gradingCatalogScroll .resume-missing-simple { font-size:11px; margin-top:6px }
+#gradingCatalogScroll .resume-actions button { font-size:12px; min-height:40px }
+@media(min-width:821px){
+  .workspace-shell.grading-mode:not(.sidebar-collapsed):has(#gradingEntryView:not([style*="none"]),#loadView:not([style*="none"])) { grid-template-columns:clamp(216px,20vw,250px) minmax(0,1fr) }
+}
+@media(max-width:820px){
+  .workspace-shell.grading-mode:has(#loadView:not([style*="none"]),#gradingEntryView:not([style*="none"])) :is(.workspace-scroll,#gradingScreen) { height:auto; overflow:visible!important }
+  #loadView,#gradingEntryView { height:auto; overflow:visible }
+  .grading-catalog-grid { grid-template-columns:minmax(0,1fr) }
+  #gradingCatalogScroll { flex:auto; max-height:60vh; max-height:60dvh }
+  #gradingCatalogFilters,#gradingCatalogResults { padding:12px }
+}
+@media(max-width:410px){
+  .grading-import-form .special-sidebar-section { grid-template-columns:minmax(0,1fr) }
+  .grading-entry-menu > div { margin-bottom:9px }
+}

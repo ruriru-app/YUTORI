@@ -73,7 +73,11 @@ async function assertInert() {
   assert.deepEqual(errors, []);
 }
 
-async function openGrading() { await page.locator('header [data-screen="gradingScreen"]').click(); }
+async function openGrading() {
+  await page.locator('header [data-screen="gradingScreen"]').click();
+  await page.getByRole("button", { name:"採点を再開する", exact:true }).click();
+  await page.locator("#resumeList").waitFor({ state:"visible" });
+}
 async function openOutput() { await page.locator('header [data-screen="outputScreen"]').click(); }
 async function openSettings() { await page.getByRole("button", { name: "各種設定", exact: true }).click(); }
 

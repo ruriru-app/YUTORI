@@ -165,6 +165,10 @@ test("queued import uses all clicked controls once despite subsequent form chang
   await page.locator("#gradingTerm").selectOption("term1");await page.locator("#pdfInput").setInputFiles(syntheticPdf("A.pdf"));
   await queueImport();
   const pending=await page.locator("#processPdfButton").isDisabled();
+  assert.deepEqual(await page.locator("[data-grading-mode]").evaluateAll(nodes=>nodes.map(n=>n.disabled)),[true,true,true]);
+  await page.evaluate(()=>setGradingEntryMode("finished"));
+  await page.locator("#gradingToolbarWorkflow button").first().click();
+  assert.ok(await page.locator("#loadView").isVisible());
   await page.locator("#gradingTestSet").selectOption("other-test");await page.locator("#gradingTerm").selectOption("term2");
   await page.locator("#pdfInput").setInputFiles(syntheticPdf("B.pdf"));
   await page.evaluate(()=>{
@@ -173,6 +177,7 @@ test("queued import uses all clicked controls once despite subsequent form chang
     localStorage.setItem("yutori_saved_tests_v1",JSON.stringify(saved));processPdf();
   });
   await drainImport();
+  assert.deepEqual(await page.locator("[data-grading-mode]").evaluateAll(nodes=>nodes.map(n=>n.disabled)),[false,false,false]);
   const sessions=await page.evaluate(()=>JSON.parse(localStorage.getItem(sessionsKey())||"[]"));
   assert.deepEqual(sessions.map(s=>[s.selectedTestId,s.files[0].name,s.classes,Object.values(s.reporting.classes)[0].term]),
     [["fixture","A.pdf",["6-1"],"term1"]]);assert.deepEqual(sessions[0].questions,["q"]);assert.ok(pending);
@@ -217,9 +222,11 @@ test("a dirty grading failure stops import before committing the untouched defau
     const write=Storage.prototype.setItem;
     Storage.prototype.setItem=function(k,v){if(k===sessionsKey())throw new DOMException("quota","QuotaExceededError");return write.call(this,k,v);};
     try{await processPdf();}catch(e){if(e.name!=="QuotaExceededError")throw e;}finally{Storage.prototype.setItem=write;}
+    for(const mode of ["resume","finished","new"])setGradingEntryMode(mode);
     return {year:localStorage.getItem("yutori_academic_year_preferences_v1"),active:gradingState.sessionId,dirty:gradingSavePending,stored:JSON.parse(localStorage.getItem(sessionsKey()))};
   });
   assert.deepEqual(result,{year:null,active:"stored",dirty:true,stored:[stored]});
+  assert.deepEqual(await page.locator("[data-grading-mode]").evaluateAll(nodes=>nodes.map(n=>n.disabled)),[false,false,false]);
 });
 
 test("a failed year change never imports a PDF under the previous remembered year",async()=>{
@@ -257,7 +264,8 @@ test("resuming A keeps its snapshot and a new PDF selected for B uses B's origin
   await setupImport({ extraTests: [otherTest] });
   await seed({ ...stored, questions: ["Aの保存済みの問題"] });
   await page.evaluate(() => openGrading());
-  await page.getByRole("button", { name: "採点を再開" }).click();
+  await page.getByRole("button", { name: "採点を再開する",exact:true }).click();
+  await page.getByRole("button", { name: "採点を再開",exact:true }).click();
   await page.locator("#gradingTestSet").selectOption("other-test");
   assert.deepEqual(await page.evaluate(() => serializeSession().questions), ["Aの保存済みの問題"]);
   await page.locator("#gradingAcademicYear").fill("2026");

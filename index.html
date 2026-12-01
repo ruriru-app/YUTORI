@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="YUTORI">
-<title>YUTORI v0.3.55</title>
+<title>YUTORI v0.3.56</title>
 <link rel="icon" type="image/svg+xml" href="assets/yutori-symbol.svg">
 <link rel="apple-touch-icon" href="assets/yutori-192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -3369,14 +3369,15 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
   .results-export-check{min-height:44px}
 }
 </style>
+<link rel="stylesheet" href="assets/yutori-grading-entry.css">
 </head>
 <body inert>
 <div class="app-shell">
 <header class="app-header no-print">
-  <div class="brand" aria-label="YUTORI v0.3.55">
+  <div class="brand" aria-label="YUTORI v0.3.56">
     <div class="brand-copy">
       <img class="brand-logo-image" src="assets/yutori-logo.svg" alt="YUTORI つくる・つける・つなげる">
-      <span class="brand-version">v0.3.55</span>
+      <span class="brand-version">v0.3.56</span>
     </div>
   </div>
   <nav aria-label="主要メニュー">
@@ -3423,28 +3424,14 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
         <button class="secondary sidebar-reset-button" type="button" onclick="resetTestListFilters()">条件をリセット</button>
       </div>
     </div>
-    <div id="gradingControlsHost" class="special-controls-host grading-controls-host" aria-label="採点の準備">
-      <div class="special-sidebar-section">
-        <h3>新しく採点を始める</h3>
-        <label>対象テスト<select id="gradingTestSet"></select></label>
-        <label>年度<input id="gradingAcademicYear" type="text" list="gradingAcademicYearChoices" required onchange="gradingAcademicYearChanged()"></label>
-        <datalist id="gradingAcademicYearChoices"></datalist>
-        <label>学期<select id="gradingTerm" required><option value="">学期を選択してください</option></select></label>
-        <div class="special-field-label">対象クラス</div>
-        <details id="classPicker" class="class-picker" ontoggle="handleClassPickerToggle(this)">
-          <summary><span>クラスを選択</span><span id="classPickerCount">未選択</span></summary>
-          <div id="classChecks" class="class-checks sidebar-class-checks"></div>
-        </details>
-        <div id="selectedClassSummary" class="selected-class-summary"><span>未選択</span></div>
-        <label class="pdf-file-field">答案PDF
-          <input id="pdfInput" type="file" accept="application/pdf" multiple>
-        </label>
-        <p class="pdf-format-note">ScanSnapなどで読み取ったPDFを選択してください。答案上部の出席番号マークを読み取り、登録名簿へ自動で割り当てます。</p>
-        <button id="processPdfButton" class="primary sidebar-load-button" type="button" onclick="processPdf()">PDFを読み込む</button>
-        <span id="pdfSummary" class="help pdf-load-status">未選択</span>
-        <button id="openReviewButton" class="green step-next-button sidebar-review-button" type="button" onclick="openReviewFromLoad()">確認と修正へ</button>
-      </div>
-    </div>
+    <nav class="special-controls-host grading-controls-host grading-entry-menu" aria-label="採点の入口">
+      <div><button type="button" data-grading-mode="new" aria-pressed="true" aria-controls="loadView" aria-describedby="entry-new-note" onclick="setGradingEntryMode('new')">新しく採点を始める</button>
+        <p id="entry-new-note">新しい答案PDFを読み込み、採点を開始します</p></div>
+      <div><button type="button" data-grading-mode="resume" aria-pressed="false" aria-controls="gradingEntryView" aria-describedby="entry-resume-note" onclick="setGradingEntryMode('resume')">採点を再開する</button>
+        <p id="entry-resume-note">採点途中のデータを選んで、続きから採点します</p></div>
+      <div><button type="button" data-grading-mode="finished" aria-pressed="false" aria-controls="gradingEntryView" aria-describedby="entry-finished-note" onclick="setGradingEntryMode('finished')">終了した採点を確認する</button>
+        <p id="entry-finished-note">終了した採点を確認し、必要に応じて再開できます</p></div>
+    </nav>
     <div id="resultsControlsHost" class="special-controls-host results-controls-host" aria-label="結果確認メニュー">
       <div class="special-sidebar-section">
         <h3>表示</h3>
@@ -3810,32 +3797,61 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
 
 
 <section id="gradingScreen" class="screen">
-  <div id="gradingEntryView" class="grade-card">
-    <h2 class="step-title">採点</h2>
-    <div class="grading-entry-grid">
-      <div class="entry-card">
-        <h3 class="step-title" style="font-size:17px">新しく採点を始める</h3>
-        <div class="help">新しい答案PDFを読み込み、採点を開始します。</div>
-        <div class="grade-actions"><button class="primary" onclick="showNewGradingLoad()">新しく採点を始める</button></div>
-      </div>
-      <div class="entry-card">
-        <h3 class="step-title" style="font-size:17px">採点を再開する</h3>
+  <div id="gradingEntryView" class="grade-card" style="display:none">
+    <h2 class="step-title" id="gradingCatalogTitle">採点を再開する</h2>
+    <div class="grading-catalog-grid">
+      <section id="gradingCatalogFilters" aria-labelledby="gradingFiltersTitle">
+        <h3 id="gradingFiltersTitle">絞り込み</h3>
+        <form id="gradingFilterForm" onsubmit="event.preventDefault()">
+          <label>年度<select name="academicYearKey"></select></label>
+          <label>学校<select name="schoolName"></select></label>
+          <label>学年<select name="grade"></select></label>
+          <label>学期<select name="term"></select></label>
+          <label>クラス<select name="classKey"></select></label>
+          <label>教科<select name="subject"></select></label>
+          <label class="wide">テスト名検索<input name="query" type="search" placeholder="例：分数、漢字"></label>
+          <label class="wide">並び順<select name="sort"></select></label>
+          <button class="wide secondary" type="button" onclick="resetGradingFilters()">条件をリセット</button>
+        </form>
+      </section>
+      <section id="gradingCatalogResults" aria-labelledby="gradingResultsTitle">
+        <div class="grading-results-head"><h3 id="gradingResultsTitle">採点途中の一覧</h3><span id="gradingResultsCount" aria-live="polite"></span></div>
         <p id="resumeLifecycleError" class="resume-lifecycle-error" role="alert" hidden></p>
-        <div id="resumeList" class="resume-list"></div>
-        <details id="finishedGrading" class="resume-finished">
-          <summary id="finishedGradingSummary">終了済み（0件）</summary>
-          <div id="finishedGradingList" class="resume-list"></div>
-        </details>
-        <section id="gradingLifecycleDiagnostics" class="resume-diagnostics" hidden>
-          <h4>作業状態を確認できない採点</h4>
-          <div id="gradingLifecycleDiagnosticsList" class="resume-list"></div>
-        </section>
-      </div>
+        <div id="gradingCatalogScroll" tabindex="0" aria-label="保存された採点の一覧" role="region">
+          <div id="resumeList" class="resume-list"></div>
+          <div id="finishedGradingList" class="resume-list" hidden></div>
+          <section id="gradingLifecycleDiagnostics" class="resume-diagnostics" hidden>
+            <h4>作業状態を確認できない採点</h4>
+            <div id="gradingLifecycleDiagnosticsList" class="resume-list"></div>
+          </section>
+        </div>
+      </section>
     </div>
   </div>
-  <div id="loadView" class="grade-card" style="display:none">
-    <h2 class="step-title">答案を読み込む</h2>
-    <div class="grading-load-guide"><strong>左側で採点の準備を行います</strong><span>対象テスト・クラス・答案PDFを選び、「PDFを読み込む」を押してください。</span></div>
+  <div id="loadView" class="grade-card">
+    <h2 class="step-title">新しく採点を始める</h2>
+    <div id="gradingControlsHost" class="grading-import-form" aria-label="採点の準備">
+      <div class="special-sidebar-section">
+        <h3>答案を読み込む</h3>
+        <label>対象テスト<select id="gradingTestSet"></select></label>
+        <label>年度<input id="gradingAcademicYear" type="text" list="gradingAcademicYearChoices" required onchange="gradingAcademicYearChanged()"></label>
+        <datalist id="gradingAcademicYearChoices"></datalist>
+        <label>学期<select id="gradingTerm" required><option value="">学期を選択してください</option></select></label>
+        <div class="special-field-label">対象クラス</div>
+        <details id="classPicker" class="class-picker" ontoggle="handleClassPickerToggle(this)">
+          <summary><span>クラスを選択</span><span id="classPickerCount">未選択</span></summary>
+          <div id="classChecks" class="class-checks sidebar-class-checks"></div>
+        </details>
+        <div id="selectedClassSummary" class="selected-class-summary"><span>未選択</span></div>
+        <label class="pdf-file-field">答案PDF
+          <input id="pdfInput" type="file" accept="application/pdf" multiple>
+        </label>
+        <p class="pdf-format-note">ScanSnapなどで読み取ったPDFを選択してください。答案上部の出席番号マークを読み取り、登録名簿へ自動で割り当てます。</p>
+        <button id="processPdfButton" class="primary sidebar-load-button" type="button" onclick="processPdf()">PDFを読み込む</button>
+        <span id="pdfSummary" class="help pdf-load-status">未選択</span>
+        <button id="openReviewButton" class="green step-next-button sidebar-review-button" type="button" onclick="openReviewFromLoad()">確認と修正へ</button>
+      </div>
+    </div>
   </div>
 
   <div id="reviewView" class="grade-card" style="display:none" tabindex="0" aria-label="確認と修正の内容" onkeydown="handleReviewScrollKey(event)">
@@ -5412,10 +5428,11 @@ function renderWorkflowBars(current){
 }
 function canOpenWorkflowStep(step){if(step===1)return true;if(step===2)return workflowDone(1);if(step===3)return workflowDone(2);if(step===4)return workflowDone(3);return false}
 function goToWorkflowStep(step){
+  if(pendingPdfImport)return;
   if(!canOpenWorkflowStep(step)){alert(`${workflowStepLabel(step-1)}を完了してから進んでください。`);return}
   if(gradingState.sessionId)saveGradingSessionNow();
   showScreen("gradingScreen");gradingEntryView.style.display="none";loadView.style.display="none";reviewView.style.display="none";mainGradeView.style.display="none";
-  if(step===1){loadView.style.display="";renderWorkflowBars(1)}
+  if(step===1){showNewGradingLoad()}
   else if(step===2){reviewView.style.display="";reviewView.scrollTop=0;renderIssues();renderWorkflowBars(2)}
   else if(step===3){mainGradeView.style.display="";prepareGradingView()}
   else if(step===4){gradingState.workflowCompleted={...(gradingState.workflowCompleted||{}),4:true};saveGradingSessionNow();renderResultsSummary();showScreen("resultsScreen");renderWorkflowBars(4)}
@@ -6031,12 +6048,21 @@ function completeReviewStep(){
   document.getElementById("openGradeButton")?.classList.add("show");
 }
 
-function openGrading(){ensureRosters();refreshGradeUi();showScreen("gradingScreen");showGradingEntry();renderWorkflowBars(gradingState.currentWorkflowStep||1)}
-function showGradingEntry(){
-  gradingEntryView.style.display="";loadView.style.display="none";reviewView.style.display="none";mainGradeView.style.display="none";
-  document.getElementById("finishedGrading").open=false;
+let gradingEntryMode="new";
+const gradingCatalogFilters={resume:{sort:"newest"},finished:{sort:"newest"}};
+function openGrading(){
+  if(!pendingPdfImport){ensureRosters();refreshGradeUi()}
+  showScreen("gradingScreen");showGradingEntry();renderWorkflowBars(gradingState.currentWorkflowStep||1);
+}
+function showGradingEntry(){setGradingEntryMode("new")}
+function setGradingEntryMode(mode){
+  if(pendingPdfImport||!["new","resume","finished"].includes(mode))return;
+  gradingEntryMode=mode;
+  document.querySelectorAll("[data-grading-mode]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.gradingMode===mode)));
+  gradingEntryView.style.display=mode==="new"?"none":"";
+  loadView.style.display=mode==="new"?"":"none";reviewView.style.display="none";mainGradeView.style.display="none";
   document.getElementById("resumeLifecycleError").hidden=true;
-  renderResumeList();
+  if(mode!=="new")renderGradingCatalog();
 }
 function showPdfLoadSummary(pages){
   const status=document.getElementById("pdfSummary");if(!status)return;
@@ -6047,10 +6073,8 @@ function showPdfLoadSummary(pages){
   status.classList.add("complete");
 }
 function showNewGradingLoad(){
-  gradingEntryView.style.display="none";
-  loadView.style.display="";
-  reviewView.style.display="none";
-  mainGradeView.style.display="none";
+  if(pendingPdfImport)return;
+  setGradingEntryMode("new");
   const status=document.getElementById("pdfSummary");
   if(status && (pdfInput.files.length||!workflowDone(1))){
     status.textContent=pdfInput.files.length?"選択済み":"未選択";
@@ -6398,7 +6422,10 @@ function refreshInheritedGradingYear(initialize=false){
   return saved.book?.current?.label??null;
 }
 window.addEventListener("storage",event=>{
-  if(event.storageArea===localStorage&&(event.key===ACADEMIC_YEAR_PREFS_KEY||event.key===null))refreshInheritedGradingYear();
+  if(event.storageArea!==localStorage)return;
+  const yearChanged=event.key===ACADEMIC_YEAR_PREFS_KEY||event.key===null;
+  if(yearChanged)refreshInheritedGradingYear();
+  if(yearChanged||event.key===sessionsKey())renderGradingCatalog();
 });
 function writeGradingAcademicYear(label,fromImport=false,expectedCurrent){
   const year=YutoriAcademicYears.parseInput(label);
@@ -6441,8 +6468,11 @@ function processPdf(){
     label:resultsEl("gradingAcademicYear").value,term:resultsEl("gradingTerm").value,expectedCurrent};
   const button=resultsEl("processPdfButton");
   button.disabled=true;
+  const entries=document.querySelectorAll("[data-grading-mode]");
+  entries.forEach(entry=>entry.disabled=true);
   pendingPdfImport=runPersistenceOperation(operation=>processPdfUnlocked(operation,request),"pdf-import").finally(()=>{
     pendingPdfImport=null;button.disabled=false;
+    entries.forEach(entry=>entry.disabled=false);
   });
   // Restore rejects old queued work; inline button handlers do not await it.
   pendingPdfImport.catch(()=>{});
@@ -7624,11 +7654,17 @@ async function moveGradingFromEntry(button,session,state,missingCount){
     errorBox.hidden=false;
   }finally{button.disabled=false}
 }
+function gradingFacetLabel(facet){
+  return [facet.schoolName,facet.grade&&gradeLabel(facet.grade),facet.className||facet.classKey||"クラス未設定"].filter(Boolean).join("　");
+}
 function resumeCardHtml(session,lifecycle){
   const completed=completedQuestionCount(session),total=session.questions.length,title=testTileTitle(session,"名称未設定");
-  const classes=session.classes.map(classFullDisplayName).join("・")||"クラス未設定";
+  const facets=YutoriGradingCatalog.sessionFacets(session);
+  const classes=facets.map(facet=>[gradingFacetLabel(facet),facet.academicYear&&YutoriAcademicYears.formatYear(facet.academicYear),
+    YutoriAssessmentContext.TERMS.find(term=>term.value===facet.term)?.label].filter(Boolean).join(" ／ ")).join("・")||"クラス未設定";
   const missing=sessionMissingStudents(session);
-  const missingNames=missing.map(person=>`${resumeClassLabel(person.className)} ${String(person.no).padStart(2,"0")} ${person.name}`).join("、");
+  const shortNames=new Map(facets.map(f=>[f.classKey,f.className||f.classKey]));
+  const missingNames=missing.map(person=>`${shortNames.get(person.className)} ${String(person.no).padStart(2,"0")} ${person.name}`).join("、");
   const missingHtml=`<div class="resume-missing-simple"><strong>未受験・答案なし ${countHtml(missing.length)}名</strong>${missingNames?`<span class="resume-missing-names" title="${escapeHtml(missingNames)}">${escapeHtml(missingNames)}</span>`:""}</div>`;
   const invalid=lifecycle.state==="invalid",finished=lifecycle.state==="finished";
   const remove=invalid?"":`<button class="resume-delete" type="button" title="削除" ${uiEvent("click",()=>openDeleteSessionModal(session.id,title))}>×</button>`;
@@ -7636,26 +7672,68 @@ function resumeCardHtml(session,lifecycle){
   const actions=invalid
     ?lifecycle.problems.map(problem=>`<p class="resume-lifecycle-problem">${escapeHtml(problem.message)}</p>`).join("")
     :`<div class="resume-actions">${latePdf}<button type="button" ${uiEvent("click",event=>moveGradingFromEntry(event.currentTarget,session,finished?"active":"finished",missing.length))}>${finished?"採点を再開するに戻す":"採点を完了"}</button><button class="primary" type="button" ${uiEvent("click",()=>resumeGradingSession(session.id))}>${finished?"採点データを開く":"採点を再開"}</button></div>`;
-  return `<div class="resume-item">${remove}<div class="resume-heading"><span class="resume-title">${escapeHtml(title)}</span><span class="resume-classes">${escapeHtml(classes)}</span></div><div class="resume-meta-row"><span>${finished?"採点状況":"採点途中"}：${countHtml(completed)} / ${countHtml(total)}問</span><span>最終保存：${formatSavedAt(session.lastSavedAt)}</span></div>${missingHtml}${actions}</div>`;
+  const date=finished?`終了日時：${formatSavedAt(session.gradingLifecycle.changedAt)}`:`最終保存：${formatSavedAt(session.lastSavedAt)}`;
+  return `<div class="resume-item">${remove}<div class="resume-heading"><span class="resume-title">${escapeHtml(title)}</span><span class="resume-classes">${escapeHtml(classes)}</span></div><div class="resume-meta-row"><span>${finished?"採点状況":"採点途中"}：${countHtml(completed)} / ${countHtml(total)}問</span><span>${date}</span></div>${missingHtml}${actions}</div>`;
 }
-function renderResumeList(){
-  const groups={active:[],finished:[],invalid:[]};
-  for(const session of readSessionViews()){
-    const lifecycle=YutoriGradingLifecycle.readLifecycle(session);
-    groups[lifecycle.state].push(resumeCardHtml(session,lifecycle));
-  }
-  document.getElementById("finishedGradingSummary").textContent=`終了済み（${groups.finished.length}件）`;
-  document.getElementById("gradingLifecycleDiagnostics").hidden=!groups.invalid.length;
-  for(const [id,cards,empty] of [
-    ["resumeList",groups.active,"進行中の採点データはありません。"],
-    ["finishedGradingList",groups.finished,"終了済みの採点データはありません。"],
-    ["gradingLifecycleDiagnosticsList",groups.invalid,""]
-  ]){
-    const box=document.getElementById(id);
-    box.innerHTML=cards.join("")||(empty?`<div class="empty-resume">${empty}</div>`:"");
-    bindUiEvents(box);
-  }
+function renderResumeList(){renderGradingCatalog()}
+function resetGradingFilters(){
+  gradingCatalogFilters[gradingEntryMode]={sort:"newest"};renderGradingCatalog();
 }
+function gradingCatalogOptions(sessions){
+  const facets=sessions.flatMap(YutoriGradingCatalog.sessionFacets);
+  const compare=(a,b)=>a.localeCompare(b,"ja",{numeric:true});
+  const options=(values,label=v=>v)=>[...new Set(values.filter(v=>typeof v==="string"&&v.trim()))].sort(compare).map(v=>[v,label(v)]);
+  const history=facets.map(f=>f.academicYear).filter(Boolean),used=new Set(history.map(y=>y.key));
+  const years=YutoriAcademicYears.listYears(readAcademicYearPreferences().book||YutoriAcademicYears.emptyBook(),history).filter(y=>used.has(y.key));
+  const labels=years.map(y=>YutoriAcademicYears.formatYear(y)),classes=new Map();
+  for(const facet of facets){
+    if(!facet.classKey)continue;
+    if(!classes.has(facet.classKey))classes.set(facet.classKey,new Set());
+    classes.get(facet.classKey).add(gradingFacetLabel(facet));
+  }
+  return {academicYearKey:years.map((y,i)=>[y.key,labels.indexOf(labels[i])===labels.lastIndexOf(labels[i])?labels[i]:y.label]),
+    schoolName:options(facets.map(f=>f.schoolName)),grade:options(facets.map(f=>f.grade),gradeLabel),
+    term:YutoriAssessmentContext.TERMS.filter(t=>facets.some(f=>f.term===t.value)).map(t=>[t.value,t.label]),
+    classKey:[...classes].map(([key,names])=>[key,[...names].sort(compare).join(" ／ ")]).sort((a,b)=>compare(a[1],b[1])),
+    subject:options(sessions.map(s=>s.subject))};
+}
+function renderGradingCatalog(){
+  if(gradingEntryMode==="new"||!document.getElementById("gradingScreen").classList.contains("active")||gradingEntryView.style.display==="none")return;
+  let stored;try{stored=JSON.parse(localStorage.getItem(sessionsKey())||"[]")}catch{stored=[]}
+  // Classify before projecting damaged collections so diagnostics retain every raw identity.
+  const groups=YutoriGradingCatalog.classifySessions(arrayOrEmpty(stored));
+  const finished=gradingEntryMode==="finished",sessions=finished?groups.finished:groups.active;
+  const filters=gradingCatalogFilters[gradingEntryMode],form=document.getElementById("gradingFilterForm");
+  const date=finished?"終了日時":"最終保存",options=gradingCatalogOptions(sessions);
+  options.sort=[["newest",date+"の新しい順"],["oldest",date+"の古い順"],["name","テスト名順"]];
+  for(const [key,choices] of Object.entries(options)){
+    const select=form.elements.namedItem(key),value=filters[key]||"";
+    const next=key==="sort"?[]:[new Option("すべて","")];
+    for(const [id,label] of choices)next.push(new Option(label,id));
+    if(value&&!choices.some(([id])=>id===value))next.push(new Option(value+"（該当なし）",value));
+    select.replaceChildren(...next);select.value=value;
+  }
+  form.elements.query.value=filters.query||"";
+  const titleFor=s=>testTileTitle(s,"名称未設定");
+  const filtered=YutoriGradingCatalog.filterSessions(sessions,filters,titleFor);
+  const sorted=YutoriGradingCatalog.sortSessions(filtered,{mode:gradingEntryMode,sort:filters.sort,titleFor});
+  resultsEl("gradingCatalogTitle").textContent=finished?"終了した採点を確認する":"採点を再開する";
+  resultsEl("gradingResultsTitle").textContent=finished?"終了した採点の一覧":"採点途中の一覧";
+  resultsEl("gradingResultsCount").textContent=sorted.length+"件";
+  const box=resultsEl(finished?"finishedGradingList":"resumeList"),other=resultsEl(finished?"resumeList":"finishedGradingList");
+  other.hidden=true;other.replaceChildren();box.hidden=false;
+  box.innerHTML=sorted.map(s=>resumeCardHtml(sessionCollectionView(s),YutoriGradingLifecycle.readLifecycle(s))).join("")||'<div class="empty-resume">該当する採点がありません。</div>';
+  bindUiEvents(box);
+  resultsEl("gradingLifecycleDiagnostics").hidden=!groups.diagnostics.length;
+  const diagnostics=resultsEl("gradingLifecycleDiagnosticsList");
+  diagnostics.innerHTML=groups.diagnostics.map(({session,problems})=>resumeCardHtml(sessionCollectionView(recordOrEmpty(session)),{state:"invalid",problems})).join("");
+  resultsEl("gradingCatalogScroll").scrollTop=0;
+}
+document.getElementById("gradingFilterForm").addEventListener("input",event=>{
+  if(gradingEntryMode==="new"||!event.target.name)return;
+  gradingCatalogFilters[gradingEntryMode][event.target.name]=event.target.value;
+  renderGradingCatalog();
+});
 
 let latePdfContext={sessionId:"",candidates:[]};
 function openLatePdfModal(sessionId){
@@ -7864,7 +7942,7 @@ async function resumeGradingSessionUnlocked(id){
   else openGradeFromReview();
   return true;
 }
-function returnToLoadStep(){saveGradingSessionNow();gradingEntryView.style.display="none";reviewView.style.display="none";mainGradeView.style.display="none";loadView.style.display=""}
+function returnToLoadStep(){saveGradingSessionNow();showNewGradingLoad()}
 function returnToReviewStep(){saveGradingSessionNow();gradingEntryView.style.display="none";loadView.style.display="none";mainGradeView.style.display="none";reviewView.style.display="";renderIssues()}
 function resetCurrentQuestion(){
   const q=gradingState.q,label=String(q+1).padStart(2,"0");

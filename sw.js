@@ -1,4 +1,4 @@
-const CACHE_NAME="yutori-v0.3.55";
+const CACHE_NAME="yutori-v0.3.56";
 const APP_SHELL=[
   "./",
   "./index.html",
@@ -25,6 +25,7 @@ const APP_SHELL=[
   "./assets/yutori-grading-lifecycle.js",
   "./assets/yutori-results-export.js",
   "./assets/yutori-grading-catalog.js",
+  "./assets/yutori-grading-entry.css",
   "./assets/yutori-backup-archive.js",
   "./assets/yutori-backup-storage.js",
   "./assets/yutori-backup.js"

@@ -79,7 +79,7 @@ test("real class edit, R8 import, completion, late answer, CSV and replacement r
       fullPage: true, animations: "disabled",
     });
   };
-  const active = page.locator("#resumeList"), finished = page.locator("#finishedGrading");
+  const active = page.locator("#resumeList"), finished = page.locator("#finishedGradingList");
   const card = list => list.locator(".resume-item").filter({ has: page.locator(".resume-title").getByText(title, { exact: true }) });
   const year = page.locator("#gradingAcademicYear");
   const chooseYear = async label => { await year.fill(label); await year.press("Tab"); };
@@ -92,10 +92,12 @@ test("real class edit, R8 import, completion, late answer, CSV and replacement r
     await page.locator("#classModal").waitFor({ state: "hidden" });
   }
   const openGradingEntry = () => page.locator('header [data-screen="gradingScreen"]').tap();
+  const resumeMenu = () => page.getByRole("button",{name:"採点を再開する",exact:true}).tap();
+  const finishedMenu = () => page.getByRole("button",{name:"終了した採点を確認する",exact:true}).tap();
   const reviewStudent = (key, no) => page.locator('.pdf-student-card[data-class="' + key + '"][data-no="' + no + '"]');
   const finish = async () => {
     await card(active).getByRole("button", { name: "採点を完了", exact: true }).click();
-    await finished.locator("summary").getByText("終了済み（1件）", { exact: true }).waitFor();
+    await card(active).waitFor({state:"detached"});
   };
   const matches = page.locator("#resultsExportMatches");
   const csv = async () => {
@@ -174,6 +176,7 @@ test("real class edit, R8 import, completion, late answer, CSV and replacement r
   await answer("２組").click();
   if (process.env.YUTORI_INTEGRATION_CAPTURE) await capture("grading-palette");
   await openGradingEntry();
+  await resumeMenu();
   await page.evaluate(() => flushYutoriAutoSaves());
   const beforeMove = await snapshot(page);
   const currentId = beforeMove.sessions.find(session => session.testName === title).id;
@@ -187,17 +190,19 @@ test("real class edit, R8 import, completion, late answer, CSV and replacement r
   assert.deepEqual(original.pdfPages.map(item => [item.detectedGroup, item.assignmentClass]), [[1, "6-1"], [2, "6-2"]]);
   await finish();
   assert.match(confirmations.at(-1), /未受験・答案なし 2名/);
-  assert.equal(await finished.evaluate(el => el.open), false);
+  assert.equal(await finished.isVisible(), false);
   assert.equal(await card(active).count(), 0);
   const ended = await snapshot(page);
   const { gradingLifecycle: lifecycle, ...unchanged } = current(ended);
   assert.equal(lifecycle.state, "finished");
   assert.deepEqual(unchanged, original);
   assert.deepEqual(ended.assets, beforeMove.assets);
-  await finished.locator("summary").tap();
+  await finishedMenu();
+  await finished.waitFor({state:"visible"});
   assert.equal(await card(finished).getByRole("button", { name: "個別のPDF読込" }).count(), 0);
   await capture("finished-cards");
   await card(finished).getByRole("button", { name: "採点を再開するに戻す", exact: true }).tap();
+  await resumeMenu();
   await card(active).getByRole("button", { name: "個別のPDF読込" }).click();
   await capture("late-dialog");
   const resumed = await snapshot(page);
@@ -214,13 +219,16 @@ test("real class edit, R8 import, completion, late answer, CSV and replacement r
   await page.evaluate(() => selectPen("partial"));
   await page.locator('[aria-label="合成後日受験者の問題1を採点"]').click();
   await openGradingEntry();
+  await resumeMenu();
   await finish();
   assert.match(confirmations.at(-1), /未受験・答案なし 1名/);
 
   await editClass("２組", markup);
   await openGradingEntry();
-  await finished.locator("summary").tap();
-  assert.ok((await card(finished).innerText()).includes(markup));
+  await finishedMenu();
+  await finished.waitFor({state:"visible"});
+  assert.ok((await card(finished).innerText()).includes("２組"),"keep the saved class label");
+  assert.ok(!(await card(finished).innerText()).includes(markup),"do not substitute the current profile");
   assert.equal(await card(finished).locator("img").count(), 0);
   assert.equal(await page.evaluate(() => window.f1X), 0);
   await selectResults(true);
@@ -293,10 +301,12 @@ test("real class edit, R8 import, completion, late answer, CSV and replacement r
   await page.evaluate(() => yutoriAppInitialization);
   assert.deepEqual(await snapshot(page), expected);
   await openGradingEntry();
-  assert.equal(await finished.evaluate(el => el.open), false);
-  await finished.locator("summary").tap();
+  assert.equal(await finished.isVisible(), false);
+  await finishedMenu();
+  await finished.waitFor({state:"visible"});
   assert.match(await card(finished).innerText(), /未受験・答案なし 1名.*合成欠席者/s);
-  assert.ok((await card(finished).innerText()).includes(markup));
+  assert.ok((await card(finished).innerText()).includes("２組"),"keep the saved class label");
+  assert.ok(!(await card(finished).innerText()).includes(markup),"do not substitute the current profile");
   assert.equal(await card(finished).locator("img").count(), 0);
   await page.getByRole("button", { name: "新しく採点を始める", exact: true }).click();
   assert.equal(await year.inputValue(), "R8");
@@ -305,5 +315,5 @@ test("real class edit, R8 import, completion, late answer, CSV and replacement r
   assert.equal(await page.evaluate(() => window.f1X), undefined);
   assert.deepEqual(alerts, []);
   assert.deepEqual(pageErrors, []);
-  assert.equal(restored.version, "v0.3.55");
+  assert.equal(restored.version, "v0.3.56");
 });
