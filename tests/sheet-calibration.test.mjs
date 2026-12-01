@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test, { before, beforeEach, after } from "node:test";
+import { pixelCoverage } from "./helpers/ink-coverage.mjs";
 import { createYutoriBrowser } from "./helpers/yutori-browser.mjs";
 
 let app, page;
@@ -7,11 +8,13 @@ before(async () => { app = await createYutoriBrowser(); });
 beforeEach(async () => {
   await page?.context().close();
   page = await app.freshPage({ pathname: "/index.html" });
+  await page.addScriptTag({ content: `globalThis.pixelCoverage = ${pixelCoverage.toString()};` });
 });
 after(async () => { await app?.close(); });
 
 const base = { paperSize: "a5", orientation: "portrait", rows: 10, cols: 1, flow: "column", answerFormat: "word", questionMode: "inline", answerLine: "third", testName: "Synthetic", questions: Array(10).fill("word"), answers: Array(10).fill("word") };
 const near = (actual, expected, tolerance = .002) => assert.ok(Math.abs(actual - expected) < tolerance, `${actual} should be near ${expected}`);
+const minInkRetention = .99;
 
 // Wrong scale source (short header height), wrong origin, or expanding a half grid breaks these hand-computed values.
 test("pure header transforms use width-based pixels/mm and retain a half-width grid", async () => {
@@ -49,7 +52,7 @@ test("pure transforms reject invalid references, headers, images, and question i
 });
 
 // All drawing positions are independent physical fixtures, not measured or computed by the production helpers.
-async function synthetic({ settings, widthMm = 148, heightMm = 210, gridTopMm = 36.4753, scale = 1, translated = false, translation = null, noHeader = false, metadata = null, metadataRowShift = null, skew = 0, contrast = 1, render = false, renderQuestion = 9, tallInk = false }) {
+async function synthetic({ settings, widthMm = 148, heightMm = 210, gridTopMm = 36.4753, scale = 1, translated = false, translation = null, noHeader = false, metadata = null, metadataRowShift = null, skew = 0, contrast = 1, render = false, renderQuestion = 9, tallInk = false, clipBottomPixelOfQuestion = null }) {
   const testState = { ...settings, questions: Array(settings.rows * settings.cols).fill("word"), answers: Array(settings.rows * settings.cols).fill("word") };
   const canvas = document.createElement("canvas"); canvas.width = Math.round(widthMm * 6); canvas.height = Math.round(heightMm * 6);
   const ctx = canvas.getContext("2d"); ctx.fillStyle = "white"; ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -82,12 +85,22 @@ async function synthetic({ settings, widthMm = 148, heightMm = 210, gridTopMm = 
   const calibration = typeof prepareAnswerSheetCalibration === "function" ? await prepareAnswerSheetCalibration(image, testState, metadata) : null;
   const crops = [], pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
   for (let q = 0; q < settings.rows * settings.cols; q++) {
-    const crop = answerCropRect(image, testState, q, metadata), found = new Set(); let ownPixels = 0;
-    for (let y = Math.ceil(crop.y); y < Math.floor(crop.y + crop.height); y++) for (let x = Math.ceil(crop.x); x < Math.floor(crop.x + crop.width); x++) {
+    const fullCrop = answerCropRect(image, testState, q, metadata);
+    const crop = q === clipBottomPixelOfQuestion ? { ...fullCrop, height: fullCrop.height - 1 } : fullCrop;
+    const found = new Set();
+    let ownInkArea = 0;
+    const left = Math.max(0, Math.floor(crop.x)), right = Math.min(canvas.width, Math.ceil(crop.x + crop.width));
+    const top = Math.max(0, Math.floor(crop.y)), bottom = Math.min(canvas.height, Math.ceil(crop.y + crop.height));
+    for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
       const i = (y * canvas.width + x) * 4, key = `${pixels[i]},${pixels[i + 1]},${pixels[i + 2]}`;
-      const owner = colors.indexOf(key); if (owner >= 0) found.add(owner); if (owner === q) ownPixels++;
+      const owner = colors.indexOf(key);
+      if (owner < 0) continue;
+      const area = pixelCoverage(x, y, crop);
+      if (area <= 0) continue;
+      found.add(owner);
+      if (owner === q) ownInkArea += area;
     }
-    crops.push({ q, owners: [...found], crop, ownPixels });
+    crops.push({ q, owners: [...found], crop, ownInkArea });
   }
   const totalInk = Array(colors.length).fill(0);
   if (tallInk) for (let i = 0; i < pixels.length; i += 4) { const owner = colors.indexOf(`${pixels[i]},${pixels[i + 1]},${pixels[i + 2]}`); if (owner >= 0) totalInk[owner]++; }
@@ -268,13 +281,26 @@ test("calibrated inline crops preserve high ascenders and low descenders within 
   for (const answerLine of ["third", "fourline", "none"]) for (const orientation of ["portrait", "landscape"]) {
     const dimensions = orientation === "landscape" ? { widthMm: 210, heightMm: 148, gridTopMm: 37.4964 } : {};
     const result = await page.evaluate(synthetic, { ...dimensions, settings: { ...base, orientation, answerLine }, scale: .92, translated: true, tallInk: true, render: true });
-    for (const { q, owners, ownPixels } of result.crops) {
+    for (const { q, owners, ownInkArea } of result.crops) {
       assert.deepEqual(owners, [q], `${orientation} ${answerLine} q${q + 1} includes adjacent ink`);
-      assert.ok(ownPixels >= result.totalInk[q] * .99, `${orientation} ${answerLine} q${q + 1} preserved ${ownPixels}/${result.totalInk[q]} ink pixels`);
+      assert.ok(ownInkArea >= result.totalInk[q] * minInkRetention, `${orientation} ${answerLine} q${q + 1} preserved ${ownInkArea}/${result.totalInk[q]} ink area`);
     }
     const crop = result.crops[9].crop;
     near(result.renderedSize.height, 480 * crop.height / crop.width, 1);
   }
+});
+
+test("shortening the landscape question 6 crop by one pixel fails the ink retention check", async () => {
+  const options = { widthMm: 210, heightMm: 148, gridTopMm: 37.4964, settings: { ...base, orientation: "landscape", answerLine: "third" }, scale: .92, translated: true, tallInk: true };
+  const original = await page.evaluate(synthetic, options);
+  const shortened = await page.evaluate(synthetic, { ...options, clipBottomPixelOfQuestion: 5 });
+  const { crop: fullCrop, ownInkArea: fullInkArea } = original.crops[5];
+  const { crop, owners, ownInkArea } = shortened.crops[5];
+  assert.deepEqual(crop, { ...fullCrop, height: fullCrop.height - 1 });
+  assert.deepEqual(owners, [5]);
+  assert.equal(shortened.totalInk[5], original.totalInk[5]);
+  assert.ok(fullInkArea >= original.totalInk[5] * minInkRetention, "q6 must pass before clipping");
+  assert.ok(ownInkArea < shortened.totalInk[5] * minInkRetention, `q6 still preserved ${ownInkArea}/${shortened.totalInk[5]} ink area after clipping`);
 });
 
 // The passed test can change while image/font readiness is pending; one calibration must use one coherent snapshot.
