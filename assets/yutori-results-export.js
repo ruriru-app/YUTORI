@@ -414,9 +414,11 @@
         selection.classes.length !== keys.size || selection.classes.some(c => !nonblank(c?.name) || !keys.delete(c.key))) throw invalid();
     const names = new Set(selection.classes.map(c => c.name));
     if (leadingHeaders.some((text, i) => table.headers[i] !== text) ||
-        table.columns.some((c, i) => !nonblank(c.header) || table.headers[3+i] !== c.header) ||
-        table.rows.some(row => !Array.isArray(row) || row.length !== table.headers.length || !names.has(row[0]) ||
-          Array.from(row).some(cell => typeof cell !== "string" && !Number.isFinite(cell)))) throw invalid();
+        table.columns.some((c, i) => !nonblank(c.header) || table.headers[3+i] !== c.header)) throw invalid();
+    for (const row of table.rows) {
+      if (!Array.isArray(row) || row.length !== table.headers.length || !names.has(row[0]) ||
+          Array.from(row).some(cell => typeof cell !== "string" && !Number.isFinite(cell))) throw invalid();
+    }
     const labels = orderedTerms.map(t => TERMS.find(({value}) => value === t)?.label || "学期未設定");
     const parts = [scope.schoolName, year.label, gradeLabelFn(scope.grade),
       ...(selection.classes.length === 1 ? [selection.classes[0].name] : []), labels.join("・")];

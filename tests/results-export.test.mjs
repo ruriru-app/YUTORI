@@ -344,6 +344,7 @@ test("real selected classes and terms name mixed-year CSV without crossing bound
   assert.throws(()=>api.resultsCsvFilename({...sc,grade:"5"},String,t));
   assert.throws(()=>api.resultsCsvFilename(sc,String,{...t,selection:null}));
   assert.throws(()=>api.resultsCsvFilename(sc,String,{...t,rows:[[1]]}));
+  assert.throws(()=>api.resultsCsvFilename(sc,String,{...t,rows:[, ...t.rows]}), {message:"出力対象とプレビューを確認してください。"});
   assert.throws(()=>api.resultsCsvFilename(sc,String,{...t,headers:[...t.headers.slice(0,-1),null]}));
   assert.throws(()=>api.resultsCsvFilename(sc,String,{...t,selection:{...t.selection,classes:[{key:"one",name:"別組"},{key:"two",name:"2組"}]}}));
   assert.throws(()=>api.resultsCsvFilename(sc,String,table(["d"])));

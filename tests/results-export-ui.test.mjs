@@ -645,7 +645,7 @@ test("a full backup and replacement restore reproduce the same scoped CSV even w
   assert.equal(before.filename, "東小_R8_6年_１学期・２学期_テスト結果.csv");
   assert.match(before.text, /計算 A（１学期・10点満点）.*読解 B（２学期・10点満点）/);
   assert.doesNotMatch(before.text, /現在の学校|現在の組|西小だけ/);
-  assert.equal(await createBackup(), "v0.3.54");
+  assert.equal(await createBackup(), "v0.3.55");
   await seed(otherSchool, previousYear);
   await page.evaluate(()=>commitGradingAcademicYear("R9"));
   await restoreBackup();
