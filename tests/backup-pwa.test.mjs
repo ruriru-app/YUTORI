@@ -14,7 +14,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 
 // A dedicated browser/context allows the real worker; the ordinary helper still blocks it.
 // Missing precache assets must fail before an online application visit can warm the cache.
-test("APP_SHELL v0.3.53 precaches distribution, geometry and backup dependencies and boots offline", { timeout: 20000 }, async t => {
+test("APP_SHELL v0.3.54 precaches geometry, backup and result-export dependencies and boots offline", { timeout: 20000 }, async t => {
   const harness = await createYutoriBrowser();
   let browser;
   const abort = () => { browser?.close().catch(() => {}); };
@@ -35,10 +35,11 @@ test("APP_SHELL v0.3.53 precaches distribution, geometry and backup dependencies
       const cache = await caches.open(names.find(name => name.startsWith("yutori-v")));
       return { names, paths: (await cache.keys()).map(request => new URL(request.url).pathname) };
     });
-    assert.deepEqual(installed.names, ["yutori-v0.3.53"]);
+    assert.deepEqual(installed.names, ["yutori-v0.3.54"]);
     const dependencies = ["/assets/yutori-sheet-geometry.js", "/assets/yutori-backup-archive.js", "/assets/yutori-backup-storage.js", "/assets/yutori-backup.js", "/assets/yutori-score-distribution.js"];
     const geometryAssets = ["/assets/test-mark-name-header.svg", "/assets/fonts/ruriru/RuRiRuFontv2.ttf", "/assets/pdfjs/pdf.min.js", "/assets/pdfjs/pdf.worker.min.js"];
-    for (const asset of [...dependencies, ...geometryAssets, "/assets/backup.svg"]) assert.ok(installed.paths.includes(asset), `precache missing ${asset}`);
+    const exportAssets = ["/assets/yutori-assessment-context.js", "/assets/yutori-results-export.js"];
+    for (const asset of [...dependencies, ...geometryAssets, ...exportAssets, "/assets/backup.svg"]) assert.ok(installed.paths.includes(asset), `precache missing ${asset}`);
     assert.ok(installed.paths.indexOf(dependencies[0]) < installed.paths.indexOf(dependencies[1]));
     assert.ok(installed.paths.indexOf(dependencies[1]) < installed.paths.indexOf(dependencies[2]));
     assert.ok(installed.paths.indexOf(dependencies[2]) < installed.paths.indexOf(dependencies[3]));
@@ -46,14 +47,14 @@ test("APP_SHELL v0.3.53 precaches distribution, geometry and backup dependencies
     const responses = await page.evaluate(async paths => Promise.all(paths.map(async path => {
       const response = await fetch(path);
       return { path, status: response.status, bytes: (await response.arrayBuffer()).byteLength };
-    })), [...dependencies, ...geometryAssets, "/assets/backup.svg"]);
+    })), [...dependencies, ...geometryAssets, ...exportAssets, "/assets/backup.svg"]);
     for (const response of responses) {
       assert.equal(response.status, 200, response.path);
       assert.ok(response.bytes > 0, response.path);
     }
     await page.goto(`${harness.origin}/`, { waitUntil: "domcontentloaded" });
     await page.evaluate(() => globalThis.yutoriAppInitialization);
-    assert.equal(await page.title(), "YUTORI v0.3.53");
+    assert.equal(await page.title(), "YUTORI v0.3.54");
     const distribution = await page.evaluate(() => {
       const session = { questions: ["合成"], fullScore: 10, partialScore: 5, classes: ["A"],
         answers: { A: [{ no: 1, name: "非公開" }] }, grades: { "A::1::0": { mark: "partial" } } };
@@ -91,6 +92,28 @@ test("APP_SHELL v0.3.53 precaches distribution, geometry and backup dependencies
       backup: typeof YutoriBackup.savePrimaryBackup,
       restore: typeof YutoriBackup.replaceWithCandidate })),
     { ready: true, codec: "function", storage: "function", backup: "function", restore: "function" });
+    await page.evaluate(() => {
+      const context = { schoolName: "合成小", grade: "6", className: "青組", academicYear: 2026, term: "firstHalf" };
+      const session = { id: "synthetic-a", testName: "オフライン合成", questions: ["q"],
+        classes: ["blue"], answers: { blue: [{ no: 1, name: "合成児童" }] },
+        grades: { "blue::1::0": { mark: "ok" } },
+        reporting: { version: 1, classes: { blue: context } } };
+      localStorage.setItem(sessionsKey(), JSON.stringify([session, { ...session, id: "synthetic-b", testName: "もう一つのテスト" }]));
+    });
+    await page.getByRole("navigation").getByRole("button", { name: "結果出力", exact: true }).click();
+    const filters = page.locator("#resultsExportControls");
+    await filters.getByLabel("学校", { exact: true }).selectOption("合成小");
+    await filters.getByLabel("学年", { exact: true }).selectOption("6");
+    await filters.getByLabel("年度", { exact: true }).selectOption("2026");
+    await page.getByRole("searchbox", { name: "検索" }).fill("オフライン合成");
+    const match = page.locator("#resultsExportMatches").getByRole("checkbox");
+    assert.equal(await match.count(), 1);
+    await match.check();
+    const pendingCsv = page.waitForEvent("download");
+    await page.getByRole("button", { name: "CSVを書き出す", exact: true }).click();
+    const csv = await pendingCsv;
+    assert.equal(csv.suggestedFilename(), "合成小_2026年度_6年_テスト結果.csv");
+    assert.equal(await readFile(await csv.path(), "utf8"), '\uFEFF"クラス","出席番号","氏名","オフライン合成（前期・1点満点）"\r\n"青組",1,"合成児童",1\r\n');
     await page.getByRole("button", { name: "各種設定", exact: true }).click();
     await page.getByRole("button", { name: "バックアップ設定", exact: true }).click();
     assert.equal(await page.getByRole("button", { name: "今すぐバックアップ", exact: true }).isEnabled(), true);
@@ -184,9 +207,9 @@ test("APP_SHELL failed upgrade preserves old active shell and retry activates re
     fixture.missing = false;
     await registerAndWaitForWorker(fixture.page, { timeoutMs: 5000, update: true });
     const restored = await fixture.page.evaluate(async () => ({ names: await caches.keys(),
-      newAsset: !!(await (await caches.open("yutori-v0.3.53")).match("/assets/yutori-backup-storage.js")),
-      geometry: !!(await (await caches.open("yutori-v0.3.53")).match("/assets/yutori-sheet-geometry.js")) }));
-    assert.deepEqual(restored, { names: ["yutori-v0.3.53"], newAsset: true, geometry: true });
+      newAsset: !!(await (await caches.open("yutori-v0.3.54")).match("/assets/yutori-backup-storage.js")),
+      geometry: !!(await (await caches.open("yutori-v0.3.54")).match("/assets/yutori-sheet-geometry.js")) }));
+    assert.deepEqual(restored, { names: ["yutori-v0.3.54"], newAsset: true, geometry: true });
   } finally { t.signal.removeEventListener("abort", abort); await fixture.close(); }
 });
 

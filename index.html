@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="YUTORI">
-<title>YUTORI v0.3.53</title>
+<title>YUTORI v0.3.54</title>
 <link rel="icon" type="image/svg+xml" href="assets/yutori-symbol.svg">
 <link rel="apple-touch-icon" href="assets/yutori-192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -3299,21 +3299,80 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
      print shrink-to-fit sizing; the source already has explicit dimensions. */
   body.return-printing #returnPrintRoot .return-answer-source{contain:size}
 }
+/* 結果出力：アプリの左メニューと右作業面で絞り込みと集計を分離 */
+.app-sidebar.results-export-mode #resultsExportControls{display:block}
+.app-sidebar.results-export-mode #mainNavPanel,
+.app-sidebar.results-export-mode #sidebarCurrentPanel,
+.app-sidebar.results-export-mode .sidebar-primary{display:none}
+.results-export-controls fieldset{margin:0;padding:10px 12px;border:0;min-width:0}
+.results-export-controls legend{padding:8px 0 0;font-size:13px;font-weight:800;color:var(--brown)}
+.results-export-controls label,.results-context-editor label{display:grid;gap:4px;font-size:12px;font-weight:700;min-width:0}
+.results-export-controls label+label{margin-top:8px}
+.results-export-controls :is(input,select),.results-context-editor :is(input,select){width:100%;min-width:0;min-height:36px}
+#resultsExportScreen{color:var(--brown);min-width:0;overflow-wrap:anywhere}
+.results-export-stack{display:grid;gap:10px;min-width:0}
+.results-export-panel{min-width:0;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.results-export-panel :is(h2,h3,p){margin:0}
+.results-export-panel h2{font-size:18px}
+.results-export-panel p{margin-top:4px;color:var(--muted);font-size:12px;line-height:1.5}
+.results-export-panel summary{min-height:36px;padding:8px 2px;cursor:pointer;font-weight:800}
+.results-export-panel-head,.results-export-actions{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.results-export-panel-head{justify-content:space-between;margin-bottom:6px}
+.results-export-actions button,.results-export-list button{min-height:36px;font-size:12px}
+.results-export-list{list-style:none;padding:0;margin:0;display:grid;gap:4px}
+.results-export-list li{min-width:0;padding:3px 8px;border-radius:8px;background:#faf7f4}
+.results-export-list .results-export-empty{padding:6px 8px;color:var(--muted);font-size:12px}
+.results-export-check{min-height:38px;display:flex;align-items:center;gap:8px;cursor:pointer}
+.results-export-check input[type=checkbox]{inline-size:18px;block-size:18px;width:18px;height:18px;min-width:18px;min-height:18px;flex:0 0 18px;margin:0;padding:0;accent-color:#8b5939}
+.results-export-check span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.results-export-candidate-footer{display:flex;align-items:center;gap:7px;margin:0 0 3px 26px}
+.results-export-candidate-footer .results-export-candidate-meta{flex:1;min-width:0;margin:0;font-size:11px}
+.results-export-candidate-footer button{flex:none}
+.results-export-selected-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 8px}
+.results-export-selected-row span{font-size:13px}
+.results-export-notices:empty{display:none}
+.results-export-notices{margin-bottom:8px;padding:8px 12px;border:1px solid #ead4bd;border-radius:9px;background:#fff5e8;font-size:13px}
+.results-export-notices p,.results-export-notices ul{margin:4px 0}
+.results-export-notices ul{padding-inline-start:20px}
+.results-export-preview{max-width:100%;overflow:auto}
+.results-export-preview-summary:not(:empty){margin:0 0 6px}
+.results-export-preview table{border-collapse:collapse;min-width:100%;width:max-content;font-size:12px}
+.results-export-preview :is(th,td){padding:7px 10px;max-width:20rem;border:1px solid var(--line);text-align:left}
+.results-export-preview th{background:#fdf0de}
+.results-export-preview td:nth-child(n+4){text-align:center}
+.results-context-editor{width:min(560px,calc(100% - 20px));max-height:calc(100dvh - 24px);padding:16px;border:1px solid var(--line);border-radius:14px;color:var(--brown)}
+.results-context-editor::backdrop{background:rgba(76,60,49,.38)}
+.results-context-editor :is(h2,p){margin:0 0 9px}
+.results-context-editor p{font-size:13px}
+.results-context-editor fieldset{display:grid;gap:8px;min-width:0;margin:0 0 10px;padding:8px;border:1px solid var(--line);border-radius:8px}
+.results-context-editor legend{max-width:100%;overflow-wrap:anywhere;font-weight:800}
+.results-context-editor [role=alert]{color:var(--danger)}
+@media(min-width:821px){
+  .workspace-shell.results-export-mode{grid-template-columns:252px minmax(0,1fr)}
+  .workspace-shell.results-export-mode.sidebar-collapsed{grid-template-columns:52px minmax(0,1fr)}
+  .sidebar-collapsed .app-sidebar.results-export-mode #resultsExportControls{display:none}
+}
+@media(max-width:600px){
+  .results-export-panel{padding:9px}
+  .results-export-actions button,.results-export-list button{min-height:42px}
+  .results-export-check{min-height:44px}
+}
 </style>
 </head>
 <body inert>
 <div class="app-shell">
 <header class="app-header no-print">
-  <div class="brand" aria-label="YUTORI v0.3.53">
+  <div class="brand" aria-label="YUTORI v0.3.54">
     <div class="brand-copy">
       <img class="brand-logo-image" src="assets/yutori-logo.svg" alt="YUTORI つくる・つける・つなげる">
-      <span class="brand-version">v0.3.53</span>
+      <span class="brand-version">v0.3.54</span>
     </div>
   </div>
   <nav aria-label="主要メニュー">
     <button class="active" data-screen="testListScreen" onclick="showScreen('testListScreen')">テスト一覧</button>
     <button data-screen="gradingScreen" onclick="openGrading()">採点</button>
-    <button data-screen="outputScreen" onclick="openExportPage()">結果出力</button>
+    <button data-screen="outputScreen" onclick="openExportPage()">個票出力</button>
+    <button data-screen="resultsExportScreen" onclick="openResultsExport()">結果出力</button>
   </nav>
   <div class="header-tools">
     <button class="header-tool home asset-button" type="button" aria-label="ホーム" title="テスト一覧へ" onclick="openTestStart()"><img src="assets/yutori-app-icon.svg" alt=""></button>
@@ -3399,7 +3458,7 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
         <button class="primary results-export-button" type="button" onclick="exportResultsCsv()">CSVを書き出す</button>
       </div>
     </div>
-    <div id="outputControlsHost" class="special-controls-host output-controls-host" aria-label="結果出力メニュー">
+    <div id="outputControlsHost" class="special-controls-host output-controls-host" aria-label="個票出力メニュー">
       <div class="special-sidebar-section output-control-section">
         <h3>返却用PDF</h3>
         <label>採点データ
@@ -3492,12 +3551,30 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
       </div>
     </div>
 
+    <div id="resultsExportControls" class="special-controls-host sidebar-panel results-export-controls" aria-label="結果出力の絞り込み">
+      <div class="sidebar-panel-title">出力範囲と絞り込み</div>
+      <fieldset id="resultsExportScopeFields">
+        <legend>出力範囲（必須）</legend>
+        <label>学校<select id="resultsExportSchool" aria-label="学校" required onchange="setResultsExportScope('schoolName', this.value)"></select></label>
+        <label>学年<select id="resultsExportGrade" aria-label="学年" required onchange="setResultsExportScope('grade', this.value)"></select></label>
+        <label>年度<select id="resultsExportYear" aria-label="年度" required onchange="setResultsExportScope('academicYear', this.value)"></select></label>
+      </fieldset>
+      <fieldset id="resultsExportFilterFields">
+        <legend>絞り込み（任意）</legend>
+        <label>学期<select id="resultsExportTerm" aria-label="学期" onchange="setResultsExportFilter('term', this.value)"></select></label>
+        <label>クラス<select id="resultsExportClass" aria-label="クラス" onchange="setResultsExportFilter('classKey', this.value)"></select></label>
+        <label>教科<select id="resultsExportSubject" aria-label="教科" onchange="setResultsExportFilter('subject', this.value)"></select></label>
+        <label>検索<input id="resultsExportQuery" type="search" placeholder="テスト名・教科・単元" oninput="setResultsExportFilter('query', this.value)"></label>
+      </fieldset>
+    </div>
+
     <div id="mainNavPanel" class="sidebar-panel">
       <div class="sidebar-panel-title"><span>操作メニュー</span><span>−</span></div>
       <div class="sidebar-nav">
         <button class="active" data-screen="testListScreen" onclick="showScreen('testListScreen')"><span class="sidebar-nav-icon">覧</span><span class="sidebar-nav-label">テスト一覧</span></button>
         <button data-screen="gradingScreen" onclick="openGrading()"><span class="sidebar-nav-icon">採</span><span class="sidebar-nav-label">採点</span></button>
-        <button data-screen="outputScreen" onclick="openExportPage()"><span class="sidebar-nav-icon">出</span><span class="sidebar-nav-label">結果出力</span></button>
+        <button data-screen="outputScreen" onclick="openExportPage()"><span class="sidebar-nav-icon">個</span><span class="sidebar-nav-label">個票出力</span></button>
+        <button data-screen="resultsExportScreen" onclick="openResultsExport()"><span class="sidebar-nav-icon">出</span><span class="sidebar-nav-label">結果出力</span></button>
       </div>
     </div>
 
@@ -4026,6 +4103,54 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
     </div>
   </div>
 </section>
+<section id="resultsExportScreen" class="screen" aria-labelledby="resultsExportHeading">
+  <div class="results-export-stack">
+    <section class="results-export-panel">
+      <h2 id="resultsExportHeading">複数テストの結果をまとめる</h2>
+      <p>学校・学年・年度を選び、クラスごとの採点データをチェックします。最初に選んだテストから順に列を並べます。</p>
+    </section>
+    <section class="results-export-panel" aria-labelledby="resultsExportMatchesHeading">
+      <div class="results-export-panel-head">
+        <h3 id="resultsExportMatchesHeading">候補</h3>
+        <div class="results-export-actions">
+          <button id="resultsExportSelectVisible" type="button" class="secondary" onclick="changeVisibleResultsExportSelection(true)">表示中をすべて選択</button>
+          <button id="resultsExportDeselectVisible" type="button" class="secondary" onclick="changeVisibleResultsExportSelection(false)">表示中の選択を解除</button>
+        </div>
+      </div>
+      <ul id="resultsExportMatches" class="results-export-list"></ul>
+    </section>
+    <details id="resultsExportOthers" class="results-export-panel" ontoggle="toggleResultsExportOther()">
+      <summary id="resultsExportOthersSummary">その他</summary>
+      <p>学校・学年・年度は同じですが、絞り込み条件に一致しないデータです。</p>
+      <ul id="resultsExportOtherList" class="results-export-list"></ul>
+    </details>
+    <details id="resultsExportRepair" class="results-export-panel">
+      <summary id="resultsExportRepairSummary">年度未設定・所属未確定のデータ</summary>
+      <p>出力するには年度と所属を確定してください。ここでは出力範囲を選ぶ前でも未設定のデータを探せます。</p>
+      <ul id="resultsExportRepairList" class="results-export-list"></ul>
+      <div class="results-export-actions">
+        <button id="resultsExportEditRepair" type="button" class="secondary" onclick="openResultsContextEditor(resultsExportRepairKeys)" disabled>選択した区分を設定</button>
+      </div>
+    </details>
+    <section id="resultsExportSelected" class="results-export-panel" aria-labelledby="resultsExportSelectedHeading">
+      <div class="results-export-panel-head">
+        <h3 id="resultsExportSelectedHeading">選択済み</h3>
+        <span id="resultsExportSelectedCount"></span>
+      </div>
+      <ul id="resultsExportSelectedList" class="results-export-list"></ul>
+    </section>
+    <section class="results-export-panel" aria-labelledby="resultsExportPreviewHeading">
+      <div class="results-export-panel-head">
+        <h3 id="resultsExportPreviewHeading">プレビュー</h3>
+        <button id="resultsExportDownload" type="button" class="primary" onclick="downloadResultsExportCsv()" disabled>CSVを書き出す</button>
+      </div>
+      <div id="resultsExportNotice" class="results-export-notices" role="status"></div>
+      <p id="resultsExportPreviewSummary" class="results-export-preview-summary"></p>
+      <div id="resultsExportPreview" class="results-export-preview" tabindex="0" role="region" aria-label="CSVプレビュー"></div>
+      <p>CSVには氏名と採点結果が含まれます。学校の管理方針に従って保管してください。</p>
+    </section>
+  </div>
+</section>
 </div>
 </main>
 </div>
@@ -4033,6 +4158,25 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
 
 <div id="returnPrintRoot" class="return-print-root" aria-hidden="true"></div>
 <div id="testPrintRoot" class="test-print-root" aria-hidden="true"></div>
+
+<dialog id="resultsContextEditor" class="results-context-editor" aria-labelledby="resultsContextEditorHeading"
+  oncancel="if(resultsContextEdit?.pending)event.preventDefault()" onclose="resultsContextEdit=null">
+  <form onsubmit="event.preventDefault(); saveResultsContextEditor().catch(()=>{})">
+    <h2 id="resultsContextEditorHeading">出力区分の設定</h2>
+    <p>対象の保存済み採点データだけを変更します。学校・学年・クラス表示名を確認してください。</p>
+    <fieldset id="resultsContextPeriod">
+      <label>年度<input id="resultsContextYear" type="number" min="1000" max="9999" step="1" required></label>
+      <label>学期<select id="resultsContextTerm" aria-label="学期" required></select></label>
+    </fieldset>
+    <div id="resultsContextAffiliations"></div>
+    <p id="resultsContextEditorStatus" role="status"></p>
+    <p id="resultsContextEditorError" role="alert"></p>
+    <div class="results-export-actions">
+      <button id="resultsContextCancel" type="button" class="secondary" onclick="if(!resultsContextEdit?.pending)this.closest('dialog').close()">キャンセル</button>
+      <button id="resultsContextSave" type="submit" class="primary">保存</button>
+    </div>
+  </form>
+</dialog>
 
 <script src="assets/pdfjs/pdf.min.js"></script>
 <script src="assets/yutori-sheet-geometry.js"></script>
@@ -4375,7 +4519,9 @@ function bindLivePreviewControls(){
   window.addEventListener("resize",()=>requestAnimationFrame(fitEditorPaper));
 }
 
+let screenNavigationRevision=0;
 function showScreen(id){
+  screenNavigationRevision++;
   document.querySelectorAll(".screen").forEach(el=>el.classList.remove("active"));
   document.getElementById(id).classList.add("active");
   const isTestStart=id==="testStartScreen";
@@ -4385,6 +4531,7 @@ function showScreen(id){
   const isGrading=id==="gradingScreen";
   const isResults=id==="resultsScreen";
   const isOutput=id==="outputScreen";
+  const isResultsExport=id==="resultsExportScreen";
   const shell=document.getElementById("workspaceShell");
   const sidebar=document.querySelector(".app-sidebar");
   shell?.classList.toggle("test-start-mode",isTestStart);
@@ -4394,6 +4541,7 @@ function showScreen(id){
   shell?.classList.toggle("grading-mode",isGrading);
   shell?.classList.toggle("results-mode",isResults);
   shell?.classList.toggle("output-mode",isOutput);
+  shell?.classList.toggle("results-export-mode",isResultsExport);
   sidebar?.classList.toggle("test-start-mode",isTestStart);
   sidebar?.classList.toggle("editor-mode",isEditor);
   sidebar?.classList.toggle("settings-mode",isSettings);
@@ -4401,8 +4549,9 @@ function showScreen(id){
   sidebar?.classList.toggle("grading-mode",isGrading);
   sidebar?.classList.toggle("results-mode",isResults);
   sidebar?.classList.toggle("output-mode",isOutput);
+  sidebar?.classList.toggle("results-export-mode",isResultsExport);
   if(!isOutput){shell?.classList.remove("output-entry-mode");sidebar?.classList.remove("output-entry-mode")}
-  if((isTestStart||isEditor||isSettings||isTestList||isGrading||isResults||isOutput)&&shell?.classList.contains("sidebar-collapsed")){
+  if((isTestStart||isEditor||isSettings||isTestList||isGrading||isResults||isOutput||isResultsExport)&&shell?.classList.contains("sidebar-collapsed")){
     shell.classList.remove("sidebar-collapsed");
     const collapseButton=document.getElementById("sidebarCollapse");
     if(collapseButton){
@@ -4424,7 +4573,8 @@ function showScreen(id){
     gradingScreen:{tab:"採点",title:"答案の読み込みと採点",side:"採点メニュー",sub:"答案PDFの確認と採点",description:"答案PDFを読み込み、問題ごとに採点します。途中経過は自動保存されます。",hint:"採点内容はこの端末に自動保存されます",primary:"新しく採点を始める"},
     rosterScreen:{tab:"設定",title:"設定",side:"設定",sub:"学年・教科・クラス・採点パレット",description:"YUTORIで使用する学年・教科・クラスと採点パレットを設定します。",hint:"左側から設定項目を選択してください",primary:"クラスを追加"},
     resultsScreen:{tab:"結果確認",title:"採点結果の確認",side:"結果確認メニュー",sub:"得点・正答率の確認",description:"クラスごとの得点、問題別の採点結果、正答率を確認します。",hint:"問題名に触れると詳細を確認できます",primary:"採点へ戻る"},
-    outputScreen:{tab:"結果出力",title:"採点済みデータから選ぶ",side:"結果出力",sub:"採点済みデータを選択",description:"採点済みのタイルを選び、返却用PDFの作成へ進みます。",hint:"返却資料を作る採点データを選択してください",primary:"返却用PDFを保存"}
+    outputScreen:{tab:"個票出力",title:"採点済みデータから選ぶ",side:"個票出力",sub:"採点済みデータを選択",description:"採点済みのタイルを選び、返却用PDFの作成へ進みます。",hint:"返却資料を作る採点データを選択してください",primary:"返却用PDFを保存"},
+    resultsExportScreen:{tab:"結果出力",title:"テスト結果のCSV",side:"結果出力",sub:"学校・学年・年度で集計",description:"採点データを選び、合計点をまとめたCSVを作ります。",hint:"先に学校・学年・年度を指定してください",primary:"CSVを書き出す"}
   };
   const meta=screenMeta[id]||screenMeta.editorScreen;
   const assignments={workspaceTab:meta.tab,workspaceTitle:meta.title,workspaceHint:meta.hint,sidebarTitle:meta.side,sidebarSubtitle:meta.sub,sidebarCurrentLabel:`現在の画面：${meta.tab}`,sidebarCurrentText:meta.description};
@@ -4450,6 +4600,7 @@ function handleSidebarPrimary(){
   if(active==="rosterScreen"&&activeSettingsPanel==="class")return openClassModal();
   if(active==="resultsScreen")return returnToGradingFromResults();
   if(active==="outputScreen")return printReturnPdfs();
+  if(active==="resultsExportScreen")return downloadResultsExportCsv();
   showScreen("editorScreen");
 }
 function toggleAppSidebar(){
@@ -5321,6 +5472,456 @@ async function openExportPage(){
   if(gradingState.sessionId)saveGradingSessionNow();
   showScreen("outputScreen");
   showOutputEntry();
+}
+
+const resultsExportState={
+  scope:{schoolName:"",grade:"",academicYear:null},
+  filters:{term:null,classKey:null,subject:null,query:""},
+  selectedKeys:new Set(),columnOrder:[],otherOpen:false,candidates:[]
+};
+const resultsExportRepairKeys=new Set();
+const resultsExportCandidateCounts=new WeakMap();
+const resultsExportStructuralCodes=new Set(["invalid-session","invalid-session-id","duplicate-session-id","invalid-classes","invalid-class-key","duplicate-class"]);
+const resultsExportUneditableCodes=new Set(["invalid-reporting","unsupported-reporting-version"]);
+let resultsExportReady=false,resultsExportLoading=false,resultsExportDownloading=false,resultsExportNotice=[],resultsContextEdit=null;
+
+function resultsEl(id){return document.getElementById(id)}
+function resultsText(tag,value,className){
+  const el=document.createElement(tag);
+  el.textContent=value;
+  if(className)el.className=className;
+  return el;
+}
+function resultsAction(text,handler,label=text){
+  const button=resultsText("button",text,"secondary");
+  button.type="button";button.setAttribute("aria-label",label);
+  button.disabled=resultsExportLoading||resultsExportDownloading;
+  button.addEventListener("click",handler);
+  return button;
+}
+function resultsExportHasScope({schoolName,grade,academicYear}=resultsExportState.scope){
+  return Boolean(schoolName?.trim()&&grade?.trim()&&Number.isInteger(academicYear)&&academicYear>=1000&&academicYear<=9999);
+}
+function resultsExportConfirmed(candidate){
+  const context=candidate.contextRead.context;
+  return Boolean(context&&resultsExportHasScope(context)&&context.className.trim());
+}
+function resultsExportHasIdentity(candidate){
+  return Boolean(candidate.sessionId?.trim()&&candidate.classKey?.trim()&&
+    !candidate.problems.some(({code})=>resultsExportStructuralCodes.has(code)));
+}
+function resultsExportCanEdit(candidate){
+  return resultsExportHasIdentity(candidate)&&!candidate.problems.some(({code})=>resultsExportUneditableCodes.has(code));
+}
+function resultsExportTitle(candidate){
+  try{return testTileTitle(candidate.session||{})}catch{return "タイトル表示なし"}
+}
+function resultsExportLabel(candidate){
+  if(!candidate)return "選択した採点データ";
+  const context=candidate.contextRead.context;
+  return `${resultsExportTitle(candidate)} — ${context?.className||candidate.classKey||"クラス不明"}`;
+}
+function resultsExportTermLabel(value){
+  return YutoriAssessmentContext.TERMS.find(term=>term.value===value)?.label||"学期未設定";
+}
+function resultsExportScopeLabel(){
+  const {schoolName,grade,academicYear}=resultsExportState.scope;
+  return `${schoolName}・${gradeLabel(grade)}・${academicYear}年度`;
+}
+function resultsExportCandidateMeta(candidate){
+  const {session,classKey,problems,contextRead}=candidate;
+  const details=[session.subject,session.unit].filter(value=>typeof value==="string"&&value.trim());
+  if(contextRead.context?.academicYear!=null)details.push(`${contextRead.context.academicYear}年度`);
+  if(problems.length)return [...details,"採点人数は確認が必要"].join(" ・ ");
+  if(!resultsExportCandidateCounts.has(candidate)){
+    let complete=0,incomplete=0,absent=0;
+    // collectCandidates validated this raw roster and its saved marks.
+    for(const person of session.answers[classKey]){
+      if(person.absent===true)absent++;
+      else if(calculateStudentResult(session,classKey,person).complete)complete++;
+      else incomplete++;
+    }
+    resultsExportCandidateCounts.set(candidate,`採点完了 ${complete}人 ・ 未完了 ${incomplete}人${absent?` ・ 欠席 ${absent}人`:""}`);
+  }
+  return [...details,resultsExportCandidateCounts.get(candidate)].join(" ・ ");
+}
+function resultsExportReadSnapshot(){
+  // Parse the stored values directly: the legacy views intentionally hide bad
+  // roster/class entries, which this workflow must diagnose rather than export.
+  flushYutoriAutoSaves();
+  const sessions=JSON.parse(localStorage.getItem(sessionsKey())??"[]");
+  if(!Array.isArray(sessions))throw new Error("Invalid stored sessions");
+  let profiles={};
+  try{profiles=recordOrEmpty(JSON.parse(localStorage.getItem(CLASS_PROFILES_KEY)??"{}"))}catch{}
+  // New objects owned by this read, never the live grading state or a write view.
+  const freeze=value=>{
+    if(value!==null&&typeof value==="object"){
+      Object.values(value).forEach(freeze);
+      Object.freeze(value);
+    }
+    return value;
+  };
+  return YutoriResultsExport.collectCandidates(freeze(sessions),freeze(profiles));
+}
+function resultsExportReplaceSnapshot(candidates,{checkChanges=false}={}){
+  const {scope,selectedKeys,candidates:oldCandidates}=resultsExportState;
+  const old=new Map(oldCandidates.map(candidate=>[candidate.key,candidate]));
+  const current=new Map(candidates.map(candidate=>[candidate.key,candidate]));
+  const eligible=new Set(YutoriResultsExport.filterCandidates(candidates,scope).matches
+    .filter(candidate=>resultsExportHasIdentity(candidate)&&resultsExportConfirmed(candidate)).map(({key})=>key));
+  const messages=[];
+  for(const key of selectedKeys){
+    const previous=old.get(key),next=current.get(key),label=resultsExportLabel(previous);
+    if(!eligible.has(key)){
+      const reason=!next?"削除されたか見つかりません":!resultsExportHasIdentity(next)?"識別子を確認できません":"区分が変わり出力範囲の外になりました";
+      messages.push(`${label}：${reason}。`);
+      selectedKeys.delete(key);
+    }else if(checkChanges&&previous&&JSON.stringify(previous.contextRead.context)!==JSON.stringify(next.contextRead.context)){
+      messages.push(`${label}：保存された区分が変わりました。`);
+    }
+  }
+  resultsExportState.candidates=candidates;
+  resultsExportReady=true;
+  const activeIds=new Set([...selectedKeys].map(key=>current.get(key)?.sessionId));
+  resultsExportState.columnOrder=resultsExportState.columnOrder.filter(id=>activeIds.has(id));
+  for(const key of resultsExportRepairKeys){
+    const candidate=current.get(key);
+    if(!candidate||resultsExportConfirmed(candidate)||!resultsExportCanEdit(candidate))resultsExportRepairKeys.delete(key);
+  }
+  return messages;
+}
+async function openResultsExport(){
+  if(resultsExportLoading)return;
+  const navigation=screenNavigationRevision;
+  resultsExportLoading=true;
+  resultsExportNotice=[];
+  if(resultsEl("resultsExportScreen").classList.contains("active"))renderResultsExport();
+  try{
+    const candidates=await runPersistenceOperation(resultsExportReadSnapshot,"results-export-open");
+    const changes=resultsExportReplaceSnapshot(candidates,{checkChanges:true});
+    if(changes.length)resultsExportNotice=[...changes,"プレビューを確認し、出力する採点データを選び直してください。"];
+  }catch(error){
+    resultsExportReady=false;
+    resultsExportNotice=[resultsExportReadError(error)];
+  }finally{
+    resultsExportLoading=false;
+  }
+  if(navigation===screenNavigationRevision){showScreen("resultsExportScreen");renderResultsExport()}
+}
+function resultsExportReadError(error){
+  if(error?.name==="AbortError")return "データの復元中は結果出力を利用できません。再読み込み後にお試しください。";
+  if(error?.name==="QuotaExceededError"||gradingSavePending)return "採点データを保存できませんでした。保存を確認し、もう一度お試しください。";
+  return "保存した採点データを読み込めませんでした。データを確認し、結果出力を開き直してください。";
+}
+function resultsExportGroups(){
+  const {scope,filters,candidates}=resultsExportState;
+  const usable=resultsExportReady?candidates:[];
+  const groups=YutoriResultsExport.filterCandidates(usable.filter(candidate=>resultsExportConfirmed(candidate)&&resultsExportHasIdentity(candidate)),{...scope,...filters});
+  // Repair is intentionally available even without a scope or current profile.
+  return {...groups,repair:usable.filter(candidate=>!resultsExportConfirmed(candidate)&&resultsExportCanEdit(candidate))};
+}
+function setResultsExportScope(field,value){
+  const state=resultsExportState,next=field==="academicYear"?(value?Number(value):null):value;
+  if(state.scope[field]===next)return;
+  if(state.selectedKeys.size&&!confirm("出力範囲を変更すると現在の選択が解除されます。変更しますか？")){renderResultsExport();return}
+  state.scope[field]=next;
+  state.selectedKeys.clear();state.columnOrder=[];
+  state.filters.classKey=null;state.filters.subject=null;
+  if(resultsExportReady)resultsExportNotice=[];
+  renderResultsExport();
+}
+function setResultsExportFilter(field,value){
+  resultsExportState.filters[field]=value||(field==="query"?"":null);
+  renderResultsExport();
+}
+function applyResultsExportSelection(candidates,checked){
+  const state=resultsExportState;
+  if(checked){
+    const existing=new Set(state.columnOrder);
+    for(const candidate of candidates){
+      state.selectedKeys.add(candidate.key);
+      if(!existing.has(candidate.sessionId)){existing.add(candidate.sessionId);state.columnOrder.push(candidate.sessionId)}
+    }
+  }else{
+    for(const {key} of candidates)state.selectedKeys.delete(key);
+    const activeIds=new Set(state.candidates.filter(row=>state.selectedKeys.has(row.key)).map(row=>row.sessionId));
+    state.columnOrder=state.columnOrder.filter(id=>activeIds.has(id));
+  }
+  resultsExportNotice=[];renderResultsExport();
+}
+function setResultsExportSelected(key,checked){
+  if(!checked)return applyResultsExportSelection([{key}],false);
+  const {matches,others}=resultsExportGroups();
+  const candidate=[...matches,...others].find(row=>row.key===key);
+  if(candidate&&resultsExportHasIdentity(candidate))applyResultsExportSelection([candidate],true);
+}
+function resultsExportVisibleCandidates(groups=resultsExportGroups()){
+  return (resultsEl("resultsExportOthers").open?[...groups.matches,...groups.others]:groups.matches).filter(resultsExportHasIdentity);
+}
+function changeVisibleResultsExportSelection(checked){
+  resultsExportState.otherOpen=resultsEl("resultsExportOthers").open;
+  applyResultsExportSelection(resultsExportVisibleCandidates(),checked);
+}
+function toggleResultsExportOther(){
+  resultsExportState.otherOpen=resultsEl("resultsExportOthers").open;
+  renderResultsExportBulkActions(resultsExportGroups());
+}
+function renderResultsExportBulkActions(groups){
+  const visible=resultsExportVisibleCandidates(groups),{selectedKeys}=resultsExportState;
+  const busy=resultsExportLoading||resultsExportDownloading;
+  resultsEl("resultsExportSelectVisible").disabled=busy||!visible.some(row=>!selectedKeys.has(row.key));
+  resultsEl("resultsExportDeselectVisible").disabled=busy||!visible.some(row=>selectedKeys.has(row.key));
+}
+function resultsExportOptions(select,entries,value,placeholder){
+  // Keep untrusted labels/values out of markup, including restored settings.
+  const options=new Map(entries);
+  const current=value==null?"":String(value);
+  if(current&&!options.has(current))options.set(current,current);
+  select.replaceChildren(new Option(placeholder,""),...[...options].map(([value,label])=>new Option(label,value)));
+  select.value=current;
+}
+function renderResultsExportOptions({matches,others}){
+  const {scope,filters,candidates}=resultsExportState;
+  const contexts=(resultsExportReady?candidates:[]).filter(resultsExportHasIdentity).map(row=>row.contextRead.context).filter(Boolean);
+  const unique=(values,label=value=>value)=>[...new Set(values.filter(value=>String(value??"").trim()))]
+    .map(value=>[String(value),label(value)]).sort((a,b)=>a[1].localeCompare(b[1],"ja",{numeric:true}));
+  const scoped=[...matches,...others].filter(resultsExportHasIdentity);
+  resultsExportOptions(resultsEl("resultsExportSchool"),unique(contexts.map(row=>row.schoolName)),scope.schoolName,"学校を選択");
+  resultsExportOptions(resultsEl("resultsExportGrade"),unique(contexts.map(row=>row.grade),gradeLabel),scope.grade,"学年を選択");
+  resultsExportOptions(resultsEl("resultsExportYear"),unique(contexts.map(row=>row.academicYear),year=>`${year}年度`).reverse(),scope.academicYear,"年度を選択");
+  resultsExportOptions(resultsEl("resultsExportTerm"),YutoriAssessmentContext.TERMS.map(({value,label})=>[value,label]),filters.term,"すべての学期");
+  resultsExportOptions(resultsEl("resultsExportClass"),scoped.map(row=>[row.classKey,row.contextRead.context.className]),filters.classKey,"すべてのクラス");
+  resultsExportOptions(resultsEl("resultsExportSubject"),unique(scoped.map(row=>typeof row.session.subject==="string"?row.session.subject:"")),filters.subject,"すべての教科");
+  resultsEl("resultsExportQuery").value=filters.query;
+}
+function renderResultsExportCandidates(id,candidates,empty,repair=false){
+  const host=resultsEl(id),contents=document.createDocumentFragment();
+  const busy=resultsExportLoading||resultsExportDownloading;
+  const focused=document.activeElement,restoreFocus=host.contains(focused)&&focused.dataset.resultKey;
+  let nextFocus;
+  for(const candidate of candidates){
+    const {context,state,suggestion}=candidate.contextRead;
+    const row=document.createElement("li"),label=document.createElement("label"),check=document.createElement("input");
+    label.className="results-export-check";check.type="checkbox";check.dataset.resultKey=candidate.key;
+    check.disabled=busy||!resultsExportHasIdentity(candidate);
+    const suffix=repair?[
+      context?.academicYear==null?"年度未設定":"",
+      !context?.schoolName?.trim()||!context?.grade?.trim()||!context?.className?.trim()?"所属未確定":"",
+      state==="legacy"&&suggestion?"現行設定に候補あり":""
+    ].filter(Boolean).join("・"):resultsExportTermLabel(context.term);
+    const copy=resultsText("span",`${resultsExportLabel(candidate)} ・ ${suffix}${candidate.problems.length?" ・ 要確認":""}`);
+    copy.title=copy.textContent;
+    check.checked=(repair?resultsExportRepairKeys:resultsExportState.selectedKeys).has(candidate.key);
+    check.addEventListener("change",()=>{
+      if(!repair)return setResultsExportSelected(candidate.key,check.checked);
+      if(check.checked)resultsExportRepairKeys.add(candidate.key);else resultsExportRepairKeys.delete(candidate.key);
+      resultsEl("resultsExportEditRepair").disabled=!resultsExportRepairKeys.size;
+    });
+    if(candidate.key===restoreFocus)nextFocus=check;
+    label.append(check,copy);row.append(label);
+    const footer=document.createElement("div");
+    footer.className="results-export-candidate-footer";
+    footer.append(resultsText("p",resultsExportCandidateMeta(candidate),"results-export-candidate-meta"));
+    if(resultsExportCanEdit(candidate))footer.append(resultsAction("年度・学期を設定",
+      ()=>openResultsContextEditor([candidate.key]),`${resultsExportLabel(candidate)}：年度・学期を設定`));
+    row.append(footer);contents.append(row);
+  }
+  if(!candidates.length)contents.append(resultsText("li",empty,"results-export-empty"));
+  host.replaceChildren(contents);
+  nextFocus?.focus({preventScroll:true});
+}
+function renderResultsExportSelected(){
+  const {selectedKeys,columnOrder,candidates}=resultsExportState;
+  const rows=resultsExportReady?candidates.filter(row=>selectedKeys.has(row.key))
+    .sort((a,b)=>columnOrder.indexOf(a.sessionId)-columnOrder.indexOf(b.sessionId)):[];
+  const host=resultsEl("resultsExportSelectedList");
+  resultsEl("resultsExportSelectedCount").textContent=`${rows.length}件・${new Set(rows.map(row=>row.sessionId)).size}列`;
+  host.replaceChildren(...(rows.length?rows.map(candidate=>{
+    const item=document.createElement("li"),label=resultsExportLabel(candidate),actions=document.createElement("div");
+    item.className="results-export-selected-row";actions.className="results-export-actions";
+    if(resultsExportCanEdit(candidate))actions.append(resultsAction("区分を設定",()=>openResultsContextEditor([candidate.key]),`${label}：区分を設定`));
+    actions.append(resultsAction("選択を解除",()=>setResultsExportSelected(candidate.key,false),`${label}：選択を解除`));
+    item.append(resultsText("span",label),actions);
+    return item;
+  }):[resultsText("li","採点データはまだ選択されていません。","results-export-empty")]));
+}
+function buildResultsExportPreview(){
+  const {candidates,selectedKeys,scope,columnOrder}=resultsExportState;
+  return YutoriResultsExport.buildResultsTable({candidates,selectedKeys,scope,columnOrder,adapters:resultsExportAdapters});
+}
+function renderResultsExportPreview(table){
+  const host=resultsEl("resultsExportPreview");
+  resultsEl("resultsExportPreviewSummary").textContent=resultsExportHasScope()?
+    `${resultsExportScopeLabel()} — ${table?.rows.length||0}行・${table?.columns.length||0}テスト列`:"";
+  if(!table?.columns.length){
+    host.replaceChildren(resultsText("p","出力する採点データを選択すると表が表示されます。"));
+    return;
+  }
+  const preview=document.createElement("table"),head=preview.createTHead().insertRow(),body=preview.createTBody();
+  for(const header of table.headers){const cell=resultsText("th",header);cell.scope="col";head.append(cell)}
+  for(const row of table.rows){
+    const tr=body.insertRow();
+    for(const value of row)tr.insertCell().textContent=value;
+  }
+  host.replaceChildren(preview);
+}
+function renderResultsExportNotices(errors){
+  const host=resultsEl("resultsExportNotice"),parts=[];
+  if(resultsExportLoading)parts.push(resultsText("p","保存済みの採点データを確認中です…"));
+  if(resultsExportDownloading)parts.push(resultsText("p","書き出し前の保存内容を確認中です…"));
+  for(const notice of resultsExportNotice)parts.push(resultsText("p",notice));
+  const candidates=resultsExportReady?resultsExportState.candidates:[];
+  const bad=candidates.filter(candidate=>!resultsExportHasIdentity(candidate)||!resultsExportCanEdit(candidate));
+  const issueLabel=({sessionId,classKey,message,attendanceNo})=>{
+    const matching=candidates.find(row=>row.sessionId===sessionId&&(classKey===undefined||row.classKey===classKey));
+    return [matching?resultsExportLabel(matching):"",attendanceNo?`${attendanceNo}番`:"",message].filter(Boolean).join("：");
+  };
+  const problems=new Set(errors.map(issueLabel));
+  for(const candidate of bad){
+    for(const issue of candidate.problems){
+      if(resultsExportStructuralCodes.has(issue.code)||resultsExportUneditableCodes.has(issue.code))problems.add(`${resultsExportLabel(candidate)}：${issue.message}`);
+    }
+  }
+  if(problems.size){
+    const list=document.createElement("ul");
+    for(const problem of problems)list.append(resultsText("li",problem));
+    parts.push(list);
+    const actions=document.createElement("div");
+    actions.className="results-export-actions";
+    actions.append(resultsAction("採点を確認",openGrading),resultsAction("クラス設定を確認",()=>{
+      showScreen("rosterScreen");showSettingsPanel("class");
+    }));
+    parts.push(actions);
+  }
+  host.replaceChildren(...parts);
+}
+function renderResultsExport(){
+  const {selectedKeys}=resultsExportState,groups=resultsExportGroups(),busy=resultsExportLoading||resultsExportDownloading;
+  const hasScope=resultsExportHasScope();
+  const table=resultsExportReady&&hasScope&&selectedKeys.size?buildResultsExportPreview():null;
+  if(resultsEl("resultsExportScreen").classList.contains("active"))resultsEl("workspaceHint").textContent=
+    hasScope?resultsExportScopeLabel():"学校・学年・年度を指定してください";
+  resultsEl("resultsExportScopeFields").disabled=busy;
+  resultsEl("resultsExportFilterFields").disabled=busy||!hasScope||!resultsExportReady;
+  renderResultsExportOptions(groups);
+  renderResultsExportCandidates("resultsExportMatches",groups.matches,hasScope?"条件に一致する採点データはありません。":"学校・学年・年度を選んでください。");
+  renderResultsExportCandidates("resultsExportOtherList",groups.others,"該当するデータはありません。");
+  resultsEl("resultsExportOthers").open=resultsExportState.otherOpen;
+  resultsEl("resultsExportOthersSummary").textContent=`その他（${groups.others.length}件）`;
+  renderResultsExportCandidates("resultsExportRepairList",groups.repair,"設定できるデータはありません。",true);
+  resultsEl("resultsExportRepairSummary").textContent=`年度未設定・所属未確定のデータ（${groups.repair.length}件）`;
+  resultsEl("resultsExportEditRepair").disabled=busy||!resultsExportReady||!resultsExportRepairKeys.size;
+  renderResultsExportBulkActions(groups);
+  renderResultsExportSelected();
+  renderResultsExportPreview(table);
+  renderResultsExportNotices(table?.errors||[]);
+  resultsEl("resultsExportDownload").disabled=busy||!table?.columns.length||Boolean(table?.errors.length);
+  scheduleSidebarRailUpdate();
+}
+function openResultsContextEditor(keys){
+  const dialog=resultsEl("resultsContextEditor");
+  if(dialog.open||!resultsExportReady||resultsExportDownloading||resultsExportLoading)return;
+  const selected=new Set(keys);
+  const rows=resultsExportState.candidates.filter(row=>selected.has(row.key)&&resultsExportCanEdit(row));
+  if(!rows.length)return;
+  const years=new Set(rows.map(row=>row.contextRead.context?.academicYear??null));
+  const terms=new Set(rows.map(row=>row.contextRead.context?.term??null));
+  resultsEl("resultsContextYear").value=years.size===1?([...years][0]??""):"";
+  const termOptions=[...YutoriAssessmentContext.TERMS.map(({value,label})=>[value,label]),["unknown","学期未設定"]];
+  resultsExportOptions(resultsEl("resultsContextTerm"),termOptions,terms.size===1?([...terms][0]??"unknown"):"","学期を選択");
+  const entries=rows.map(candidate=>{
+    const {context,suggestion}=candidate.contextRead,group=document.createElement("fieldset");
+    group.append(resultsText("legend",resultsExportLabel(candidate)));
+    group.append(resultsText("p",context?"保存済みの所属を確認してください。":
+      suggestion?"現行設定からの候補（未確定）です。確認・修正して保存してください。":"所属は未確定です。確認できる学校・学年・クラス表示名を入力してください。"));
+    const affiliation=context||suggestion;
+    const fields=Object.fromEntries([["schoolName","学校名"],["grade","学年"],["className","クラス表示名"]].map(([key,caption])=>{
+      const label=resultsText("label",caption),input=document.createElement("input");
+      input.type="text";input.required=true;input.value=affiliation?.[key]??"";
+      label.append(input);group.append(label);
+      return [key,input];
+    }));
+    return {candidate,group,fields};
+  });
+  resultsContextEdit={entries,pending:false};
+  resultsEl("resultsContextAffiliations").replaceChildren(...entries.map(({group})=>group));
+  resultsEl("resultsContextEditorError").textContent="";
+  setResultsContextPending(false);
+  dialog.showModal();
+}
+function setResultsContextPending(pending){
+  resultsContextEdit.pending=pending;
+  for(const id of ["resultsContextPeriod","resultsContextCancel","resultsContextSave"])resultsEl(id).disabled=pending;
+  for(const {group} of resultsContextEdit.entries)group.disabled=pending;
+  resultsEl("resultsContextEditorStatus").textContent=pending?"保存中です。バックアップなどの処理が終わるまで待つことがあります。":"";
+}
+async function saveResultsContextEditor(){
+  const edit=resultsContextEdit,dialog=resultsEl("resultsContextEditor");
+  if(!dialog.open||!edit||edit.pending||!dialog.querySelector("form").reportValidity())return;
+  const academicYear=Number(resultsEl("resultsContextYear").value),value=resultsEl("resultsContextTerm").value;
+  const term=value==="unknown"?null:value,updates=new Map();
+  resultsEl("resultsContextEditorError").textContent="";
+  for(const {candidate,fields} of edit.entries){
+    const affiliation=Object.fromEntries(Object.entries(fields).map(([key,input])=>[key,input.value.trim()]));
+    if(Object.values(affiliation).some(text=>!text)){
+      resultsEl("resultsContextEditorError").textContent="学校・学年・クラス表示名を入力してください。";
+      return;
+    }
+    if(!updates.has(candidate.sessionId))updates.set(candidate.sessionId,[]);
+    updates.get(candidate.sessionId).push([candidate.classKey,{academicYear,term,...affiliation}]);
+  }
+  setResultsContextPending(true);
+  try{
+    await persistAssessmentContextUpdates(Object.fromEntries([...updates].map(([id,entries])=>[id,Object.fromEntries(entries)])));
+  }catch(error){
+    setResultsContextPending(false);
+    const reason=error?.name==="AbortError"?"復元のため変更は保存されませんでした。再読み込みしてからお試しください。":
+      error?.name==="AssessmentContextError"?error.message:"保存先の空き容量や現在の保存状態を確認して、もう一度お試しください。";
+    resultsEl("resultsContextEditorError").textContent=`区分を保存できませんでした。${reason}`;
+    throw error;
+  }
+  for(const {candidate} of edit.entries)resultsExportRepairKeys.delete(candidate.key);
+  try{
+    const candidates=await runPersistenceOperation(resultsExportReadSnapshot,"results-export-refresh-context");
+    const changes=resultsExportReplaceSnapshot(candidates);
+    resultsExportNotice=changes.length?["区分を保存しました。",...changes,"出力範囲を確認し、必要な採点データを選び直してください。"]:["区分を保存しました。"];
+  }catch(error){
+    resultsExportReady=false;
+    resultsExportNotice=["区分は保存しました。",resultsExportReadError(error)];
+  }
+  setResultsContextPending(false);
+  dialog.close();
+  renderResultsExport();
+}
+async function downloadResultsExportCsv(){
+  const {scope,selectedKeys}=resultsExportState;
+  if(!selectedKeys.size||!resultsExportHasScope()||!resultsExportReady||resultsExportDownloading||resultsExportLoading||resultsEl("resultsContextEditor").open)return;
+  const navigation=screenNavigationRevision;
+  resultsExportDownloading=true;
+  resultsExportNotice=[];
+  renderResultsExport();
+  try{
+    await runPersistenceOperation(()=>{
+      if(navigation!==screenNavigationRevision)return;
+      const changes=resultsExportReplaceSnapshot(resultsExportReadSnapshot(),{checkChanges:true});
+      if(changes.length){
+        resultsExportNotice=[...changes,"プレビューを確認し、出力する採点データを選び直してください。"];
+        return;
+      }
+      const table=buildResultsExportPreview();
+      if(table.errors.length)return;
+      const text=YutoriResultsExport.encodeResultsCsv(table),filename=YutoriResultsExport.resultsCsvFilename(scope,gradeLabel);
+      const url=URL.createObjectURL(new Blob([text],{type:"text/csv;charset=utf-8"}));
+      const link=document.createElement("a");
+      link.href=url;link.download=filename;document.body.append(link);
+      try{link.click()}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),60_000)}
+    },"results-export-download");
+  }catch(error){
+    resultsExportNotice=[resultsExportReadError(error)];
+  }finally{
+    resultsExportDownloading=false;
+    renderResultsExport();
+  }
 }
 function completeReviewStep(){
   refreshMappingIssues();
@@ -7297,12 +7898,12 @@ function setOutputEntryMode(isEntry){
 }
 function showOutputEntry(){
   const entry=document.getElementById("outputEntryView"),creator=document.getElementById("outputCreatorView");if(entry)entry.style.display="";if(creator)creator.style.display="none";setOutputEntryMode(true);
-  document.getElementById("workspaceTitle").textContent="採点済みデータ";document.getElementById("workspaceHint").textContent="右側を机、左側を本棚として整理できます";document.getElementById("sidebarTitle").textContent="本棚・処理済み";document.getElementById("sidebarSubtitle").textContent="収納した採点済みデータ";document.getElementById("sidebarCurrentLabel").textContent="現在の画面：結果出力";document.getElementById("sidebarCurrentText").textContent="採点済みデータはまず右側の机に並びます。処理後に「本棚へ収納」を押すと、左側へ移動してその状態を保存します。";
+  document.getElementById("workspaceTitle").textContent="採点済みデータ";document.getElementById("workspaceHint").textContent="右側を机、左側を本棚として整理できます";document.getElementById("sidebarTitle").textContent="本棚・処理済み";document.getElementById("sidebarSubtitle").textContent="収納した採点済みデータ";document.getElementById("sidebarCurrentLabel").textContent="現在の画面：個票出力";document.getElementById("sidebarCurrentText").textContent="採点済みデータはまず右側の机に並びます。処理後に「本棚へ収納」を押すと、左側へ移動してその状態を保存します。";
   renderOutputSessionCards();
 }
 async function openReturnOutputSession(sessionId){
   const entry=document.getElementById("outputEntryView"),creator=document.getElementById("outputCreatorView");if(entry)entry.style.display="none";if(creator)creator.style.display="";setOutputEntryMode(false);
-  document.getElementById("workspaceTitle").textContent="返却用PDFの作成";document.getElementById("workspaceHint").textContent="プレビューを確認してからPDFへ保存できます";document.getElementById("sidebarTitle").textContent="結果出力メニュー";document.getElementById("sidebarSubtitle").textContent="採点済み答案と個別課題";
+  document.getElementById("workspaceTitle").textContent="返却用PDFの作成";document.getElementById("workspaceHint").textContent="プレビューを確認してからPDFへ保存できます";document.getElementById("sidebarTitle").textContent="個票出力メニュー";document.getElementById("sidebarSubtitle").textContent="採点済み答案と個別課題";
   await prepareReturnOutput(sessionId);
 }
 function setReturnOutputNotice(message,isError=false){
