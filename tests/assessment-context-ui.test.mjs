@@ -306,6 +306,74 @@ test("quota failure keeps the pending grade retryable so a metadata retry persis
   assert.deepEqual(reloaded.reporting, { version: 1, classes: { "6-1": changedContext } });
 });
 
+test("a failed grading save prevents changing or reopening the active session until its grades are durable", async () => {
+  const pageMetadata = { id: "scan-a", name: "a.pdf", width: 200, height: 200 };
+  const a = { ...stored, id: "session-a", pdfPages: [pageMetadata],
+    answers: { "6-1": [{ no: 1, name: "児童", pageId: pageMetadata.id }] } };
+  const b = { ...stored, id: "session-b", lastSavedAt: 2200, questions: ["Bの問題"],
+    grades: { "6-1::1::0": { mark: "ng", score: 0 } } };
+  const newGrades = { "6-1::1::0": { mark: "partial", score: 0.5 } };
+  await setupImport();
+  await seed(a, b);
+  const result = await page.evaluate(async ({ pageMetadata, changed, newGrades }) => {
+    await savePdfPageToIndexedDB("session-a", pageMetadata, new Blob(["Aの答案画像"]));
+    await resumeGradingSession("session-a");
+    const originalUrl = gradingState.pageImageUrls[pageMetadata.id];
+    const key = sessionsKey(), setItem = Storage.prototype.setItem;
+    const updates = { "session-a": { "6-1": changed } };
+    const active = async () => ({ id: gradingState.sessionId, grades: gradingState.grades, lastSavedAt: gradingState.lastSavedAt,
+      sameImageUrl: gradingState.pageImageUrls[pageMetadata.id] === originalUrl,
+      image: await fetch(originalUrl).then(response => response.text(), () => null) });
+    gradingState.grades = newGrades;
+    scheduleAutoSave();
+    Storage.prototype.setItem = function(name, value) {
+      if (name === key) throw new DOMException("Fixture quota reached", "QuotaExceededError");
+      return setItem.call(this, name, value);
+    };
+    let flushFailure, afterB, afterA;
+    try {
+      flushFailure = await persistAssessmentContextUpdates(updates).then(() => null, error => error.name);
+      openGrading();
+      await resumeGradingSession("session-b").catch(() => {});
+      afterB = await active();
+      await resumeGradingSession("session-a").catch(() => {});
+      afterA = await active();
+    } finally { Storage.prototype.setItem = setItem; }
+    await resumeGradingSession("session-b");
+    const openedB = gradingState.sessionId;
+    await persistAssessmentContextUpdates(updates);
+    return { flushFailure, afterB, afterA, openedB };
+  }, { pageMetadata, changed: changedContext, newGrades });
+  await page.reload(); await page.evaluate(() => yutoriAppInitialization);
+  const reloaded = await page.evaluate(async () => {
+    await resumeGradingSession("session-a");
+    const a = { grades: gradingState.grades, reporting: gradingState.reporting, lastSavedAt: gradingState.lastSavedAt };
+    await resumeGradingSession("session-b");
+    const b = { grades: gradingState.grades, lastSavedAt: gradingState.lastSavedAt };
+    return { a, b, saved: JSON.parse(localStorage.getItem(sessionsKey())) };
+  });
+  const preservedA = { id: "session-a", grades: newGrades, lastSavedAt: a.lastSavedAt, sameImageUrl: true, image: "Aの答案画像" };
+  assert.deepEqual(result, { flushFailure: "QuotaExceededError", afterB: preservedA, afterA: preservedA, openedB: "session-b" });
+  assert.deepEqual(reloaded.a.grades, newGrades);
+  assert.deepEqual(reloaded.a.reporting, { version: 1, classes: { "6-1": changedContext } });
+  assert.ok(reloaded.a.lastSavedAt > a.lastSavedAt);
+  assert.deepEqual(reloaded.b, { grades: b.grades, lastSavedAt: b.lastSavedAt });
+  assert.deepEqual(reloaded.saved.find(session => session.id === b.id), b);
+});
+
+test("reopening the same session reads its newly flushed grade, not the old stored value", async () => {
+  await seed(stored);
+  const result = await page.evaluate(async () => {
+    await resumeGradingSession("stored");
+    gradingState.grades["6-1::1::0"] = { mark: "partial", score: 0.5 };
+    scheduleAutoSave();
+    await resumeGradingSession("stored");
+    return { active: gradingState.grades, saved: JSON.parse(localStorage.getItem(sessionsKey()))[0].grades };
+  });
+  const expected = { "6-1::1::0": { mark: "partial", score: 0.5 } };
+  assert.deepEqual(result, { active: expected, saved: expected });
+});
+
 test("restoring an old backup cancels queued edits, and a deliberate edit after reload can fill the missing context", async () => {
   await seed(stored);
   const during = await page.evaluate(async ({ legacy, changed }) => {

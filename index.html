@@ -6757,8 +6757,7 @@ async function processLatePdfUnlocked(operation){
   if(files.some(file=>file.type!=="application/pdf"&&!file.name.toLowerCase().endsWith(".pdf"))){status.className="late-pdf-status error";status.textContent="PDFファイルだけを選択してください。";return}
   button.disabled=true;button.textContent="読み込み中…";status.className="late-pdf-status loading";status.textContent="既存の採点データを準備しています…";
   try{
-    await resumeGradingSession(sessionId);
-    if(gradingState.sessionId!==sessionId)throw new Error("採点データを再開できませんでした。");
+    if(!await resumeGradingSession(sessionId,operation))throw new Error("採点データを再開できませんでした。");
     const firstFileIndex=gradingState.files.length,batchId=`late-${Date.now()}`,addedPages=[];
     for(let index=0;index<files.length;index++){
       const file=files[index],fileIndex=firstFileIndex+index;
@@ -6875,12 +6874,23 @@ async function deleteSessionAssetsFromIndexedDBUnlocked(sessionId){
   }
 }
 
-async function resumeGradingSession(id){
+function resumeGradingSession(id,operation){
+  const resume=runPersistenceOperation(()=>resumeGradingSessionUnlocked(id),"grading-resume",operation);
+  if(operation)return resume;
+  return resume.catch(error=>{
+    if(error?.name!=="AbortError")alert(`採点を再開できませんでした。\n${error?.message||error}`);
+    return false;
+  });
+}
+async function resumeGradingSessionUnlocked(id){
+  // A failed flush must not replace the dirty state or revoke its PDF URLs.
+  // Reopening the same session also needs to read after the flush succeeds.
+  savePendingGradingSession();
   const s=readSessionViews().find(x=>x.id===id);
-  if(!s)return alert("保存データを読み込めませんでした。");
+  if(!s){alert("保存データを読み込めませんでした。");return false}
   if((s.pdfPages||[]).length&&s.assignmentMode!=="attendance-mark"){
     alert("この採点データは、PDFをページ順で割り当てていた旧形式です。正しい出席番号で採点するため、「新しく採点を始める」から答案PDFをもう一度読み込んでください。");
-    return;
+    return false;
   }
   const savedTest=readSavedTests().find(item=>item.id===s.selectedTestId)||{};
   const paperSize=["a4","b5","a5"].includes(s.paperSize)?s.paperSize:["a4","b5","a5"].includes(savedTest.paperSize)?savedTest.paperSize:"a4";
@@ -6922,6 +6932,7 @@ async function resumeGradingSession(id){
   else if(step===2)openReviewFromLoad();
   else if(step===4)openResultsFromGrading();
   else openGradeFromReview();
+  return true;
 }
 function returnToLoadStep(){saveGradingSessionNow();gradingEntryView.style.display="none";reviewView.style.display="none";mainGradeView.style.display="none";loadView.style.display=""}
 function returnToReviewStep(){saveGradingSessionNow();gradingEntryView.style.display="none";loadView.style.display="none";mainGradeView.style.display="none";reviewView.style.display="";renderIssues()}
