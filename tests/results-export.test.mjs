@@ -117,6 +117,29 @@ test("invalid version-1 context retains independently known scope boundaries for
   assert.throws(() => api.encodeResultsCsv(table));
 });
 
+test("only own supported metadata can exclude an invalid class identifier from a repair scope", async () => {
+  const api = await loadApi();
+  const foreign = { ...west, academicYear: 2025 };
+  const sessions = [
+    makeSession("own", { constructor: foreign, "6-1": east }),
+    makeSession("inherited", { constructor: east }, { reporting: { version: 1, classes: Object.create({ constructor: foreign }) } }),
+    makeSession("future", { constructor: east }, { reporting: { version: 2, classes: { constructor: foreign } } }),
+    makeSession("sentinel", { null: foreign }, { classes: [null] }),
+  ];
+  const candidates = api.collectCandidates(sessions);
+  const classify = value => Object.fromEntries(Object.entries(api.filterCandidates(candidates, value)).map(([name, choices]) => [name, copy(choices.map(({ key }) => key))]));
+  assert.deepEqual(classify(scope), {
+    matches: ['["own","6-1"]'], others: [], unassigned: ['["inherited","constructor"]', '["future","constructor"]', '["sentinel",null]'],
+  });
+  const foreignScope = { schoolName: "西小", grade: "6", academicYear: 2025 };
+  assert.deepEqual(classify(foreignScope), {
+    matches: [], others: [], unassigned: ['["own","constructor"]', '["inherited","constructor"]', '["future","constructor"]', '["sentinel",null]'],
+  });
+  const table = build(api, sessions, ['["own","constructor"]'], ["own"], foreignScope);
+  assert.ok(table.errors.some(({ code }) => code === "invalid-class-key"));
+  assert.throws(() => api.encodeResultsCsv(table));
+});
+
 test("places completed points and distinct answer statuses in one ordered column per selected session", async () => {
   const api = await loadApi();
   const first = makeSession("first", { "6-10": context("6-10", { term: "term2" }), "6-1": east, "foreign": west }, {

@@ -184,8 +184,9 @@
       if (!exactScope(context, filters)) {
         // readContext deliberately discards invalid snapshots. A recognized v1
         // record can still exclude a repair candidate on each independently
-        // valid boundary; those fields never create a confirmed match.
-        const untrusted = state === "invalid" && validClassKey(classKey) ? own(storedV1Classes(session), classKey) : undefined;
+        // valid boundary, even for a forbidden class key. Only read own
+        // string-keyed metadata here; it cannot create a confirmed match.
+        const untrusted = state === "invalid" && typeof classKey === "string" ? own(storedV1Classes(session), classKey) : undefined;
         const affiliation = context || suggestion || untrusted;
         const school = own(affiliation, "schoolName"), grade = own(affiliation, "grade"), year = own(affiliation, "academicYear");
         if ((!nonblank(school) || school === filters.schoolName) && (!nonblank(grade) || grade === filters.grade) &&
