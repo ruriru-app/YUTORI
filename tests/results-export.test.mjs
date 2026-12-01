@@ -6,7 +6,7 @@ import { parseResultsCsv } from "./helpers/csv-parser.mjs";
 
 async function loadApi() {
   const sandbox = vm.createContext({});
-  for (const name of ["yutori-assessment-context", "yutori-results-export"]) {
+  for (const name of ["yutori-academic-years", "yutori-assessment-context", "yutori-results-export"]) {
     vm.runInContext(await readFile(new URL(`../assets/${name}.js`, import.meta.url), "utf8"), sandbox);
   }
   return sandbox.YutoriResultsExport;
@@ -67,7 +67,7 @@ test("filters only the stored school, grade and year; possible legacy affiliatio
     makeSession("legacy-suggested", { old: east }, { answers: { old: [] }, reporting: { version: 1, classes: {} } }),
     makeSession("legacy-unknown", { missing: east }, { answers: { missing: [] }, reporting: { version: 1, classes: {} } }),
     makeSession("legacy-west", { "west-1": west }, { reporting: { version: 1, classes: {} } }),
-    makeSession("future", { "6-1": east }, { reporting: { version: 2, classes: { "6-1": east } } }),
+    makeSession("future", { "6-1": east }, { reporting: { version: 3, classes: { "6-1": east } } }),
     makeSession("subject", { "6-1": east }, { subject: "国語" }),
     makeSession("class", { "6-2": context("6-2") }),
     makeSession("query", { "6-1": east }, { testName: "別題" }),
@@ -78,8 +78,8 @@ test("filters only the stored school, grade and year; possible legacy affiliatio
   const candidate = candidates.find(({ sessionId }) => sessionId === "future");
   assert.equal(candidate.contextRead.state, "invalid");
   assert.ok(candidate.problems.some(({ code }) => code === "unsupported-reporting-version"));
-  assert.deepEqual(copy(candidates[0].contextRead.context), east);
-  assert.deepEqual(copy(candidates[1].contextRead.context), west);
+  assert.deepEqual(copy(candidates[0].contextRead.context), { ...east, academicYear:{key:"gregorian:2026",label:"2026"} });
+  assert.deepEqual(copy(candidates[1].contextRead.context), { ...west, academicYear:{key:"gregorian:2026",label:"2026"} });
   assert.equal(candidates[1].session, sessions[0]);
 
   const keys = groups => Object.fromEntries(Object.entries(groups).map(([name, values]) => [name, copy(values.map(({ key }) => key))]));
@@ -103,7 +103,7 @@ test("invalid version-1 context retains independently known scope boundaries for
     malformed("foreign-year", { academicYear: 2025, grade: null }),
     malformed("compatible", {}),
     malformed("unknown-year", { academicYear: "2025" }),
-    makeSession("future", { "6-1": east }, { reporting: { version: 2, classes: { "6-1": { ...west, academicYear: 2025 } } } }),
+    makeSession("future", { "6-1": east }, { reporting: { version: 3, classes: { "6-1": { ...west, academicYear: 2025 } } } }),
   ];
   const candidates = api.collectCandidates(sessions, { "6-1": east });
   assert.ok(candidates.every(candidate => candidate.contextRead.state === "invalid" && candidate.problems.length > 0));
@@ -123,7 +123,7 @@ test("only own supported metadata can exclude an invalid class identifier from a
   const sessions = [
     makeSession("own", { constructor: foreign, "6-1": east }),
     makeSession("inherited", { constructor: east }, { reporting: { version: 1, classes: Object.create({ constructor: foreign }) } }),
-    makeSession("future", { constructor: east }, { reporting: { version: 2, classes: { constructor: foreign } } }),
+    makeSession("future", { constructor: east }, { reporting: { version: 3, classes: { constructor: foreign } } }),
     makeSession("sentinel", { null: foreign }, { classes: [null] }),
   ];
   const candidates = api.collectCandidates(sessions);
@@ -317,13 +317,46 @@ test("CSV round-trips Japanese, delimiters and leading formula text with finite 
   }
   assert.throws(() => api.encodeResultsCsv({ ...table, rows: [["6-1"]] }));
   assert.throws(() => api.encodeResultsCsv({ headers: headers.slice(0, 3), rows: [], errors: [] }));
-  assert.equal(api.resultsCsvFilename(scope, grade => `${grade}年`), "東小_2026年度_6年_テスト結果.csv");
-  const safe = api.resultsCsvFilename({ ...scope, schoolName: ' 東/西\\..:*?"<>|\n小 ' }, () => "6年:課程");
-  assert.doesNotMatch(safe, /[<>:"/\\|?*\p{Cc}]/u);
-  assert.ok(safe.endsWith("_テスト結果.csv"));
-  const long = api.resultsCsvFilename({ ...scope, schoolName: "校".repeat(260) }, grade => `${grade}年`);
-  assert.ok(Buffer.byteLength(long) <= 255 && long.endsWith("_2026年度_6年_テスト結果.csv"));
-  assert.equal(api.resultsCsvFilename({ ...scope, schoolName: "CON.東小" }, grade => `${grade}年`), "_CON.東小_2026年度_6年_テスト結果.csv");
+  assert.throws(() => api.resultsCsvFilename(scope, String));
+});
+
+test("real selected classes and terms name mixed-year CSV without crossing boundaries", async () => {
+  const api = await loadApi(), r8 = {key:"gregorian:2026",label:"R8"};
+  const sc = {schoolName:"合成小",grade:"6",academicYear:r8};
+  const fixture = (id, year, term, key="one", changes={}) => {
+    const value={...sc, academicYear:year, term, className:key==="one"?"1組":"2組", ...changes};
+    return makeSession(id, {[key]:value}, {reporting:{version:typeof year==="number"?1:2,classes:{[key]:value}},
+      answers:{[key]:[pupil(1,"合成") ]}, grades:{[`${key}::1::0`]:mark("ok"),[`${key}::1::1`]:mark("partial")}});
+  };
+  const sessions=[fixture("a",2026,"term1"),fixture("b",{...r8,label:"令和8年度"},"term2"), fixture("c",r8,"term1","two"),
+    fixture("d",2027,null),fixture("e",{key:"gregorian:2027",label:"R9"},null),fixture("f",{key:"custom:x",label:"x"},null),fixture("g",r8,null)];
+  const candidates=api.collectCandidates(sessions);
+  assert.deepEqual(copy(api.filterCandidates(candidates,sc).matches.map(c=>c.sessionId)), ["a","b","c","g"]);
+  const table = (ids, scope=sc) => api.buildResultsTable({candidates,selectedKeys:candidates.filter(c=>ids.includes(c.sessionId)).map(c=>c.key),scope,columnOrder:ids,adapters});
+  const name = (ids, scope=sc) => api.resultsCsvFilename(scope, g=>g+"年", table(ids,scope));
+  assert.equal(name(["a"]), "合成小_R8_6年_1組_１学期_テスト結果.csv");
+  assert.equal(name(["b","a"]), "合成小_R8_6年_1組_１学期・２学期_テスト結果.csv");
+  assert.equal(name(["a","c","b"]), "合成小_R8_6年_１学期・２学期_テスト結果.csv");
+  assert.equal(name(["g","a"],{...sc,academicYear:{...r8,label:"令和8年度"}}), "合成小_令和8年度_6年_1組_１学期・学期未設定_テスト結果.csv");
+  assert.deepEqual(copy(table(["a","b"]).rows), [["1組",1,"合成",9.5,9.5]]);
+  const t=table(["b","a","c"]);
+  assert.deepEqual(copy(t.selection), {scope:{schoolName:"合成小",grade:"6",academicYearKey:"gregorian:2026"},terms:["term1","term2"],classes:[{key:"one",name:"1組"},{key:"two",name:"2組"}]});
+  assert.throws(()=>api.resultsCsvFilename({...sc,grade:"5"},String,t));
+  assert.throws(()=>api.resultsCsvFilename(sc,String,{...t,selection:null}));
+  assert.throws(()=>api.resultsCsvFilename(sc,String,{...t,rows:[[1]]}));
+  assert.throws(()=>api.resultsCsvFilename(sc,String,{...t,headers:[...t.headers.slice(0,-1),null]}));
+  assert.throws(()=>api.resultsCsvFilename(sc,String,{...t,selection:{...t.selection,classes:[{key:"one",name:"別組"},{key:"two",name:"2組"}]}}));
+  assert.throws(()=>api.resultsCsvFilename(sc,String,table(["d"])));
+  for (const [school,year,cls,grade] of [["CON.合成小",r8,"1組","6"],[' 東/西\\..:*?"<>|\n小 ',r8,"1組","6"],
+      ["校".repeat(260),{key:"custom:"+encodeURIComponent("𠮷".repeat(80)),label:"𠮷".repeat(80)},"組".repeat(100),"長".repeat(260)]]) {
+    const scope={schoolName:school,academicYear:year,grade};
+    const s=fixture("long",year,"term1","one",{schoolName:school,className:cls,grade});
+    const table=build(api,[s],['["long","one"]'],["long"],scope);
+    const filename=api.resultsCsvFilename(scope,g=>g+"年",table);
+    assert.doesNotMatch(filename, /[<>:"/\\|?*\p{Cc}]/u);
+    assert.ok(Buffer.byteLength(filename)<=255 && filename.endsWith("_テスト結果.csv"));
+    if(school.startsWith("CON.")) assert.ok(filename.startsWith("_CON."));
+  }
 });
 
 test("app adapters match the existing result and displayed precision without loading PDF or the original", async () => {

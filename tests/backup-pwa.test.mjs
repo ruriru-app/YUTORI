@@ -38,7 +38,7 @@ test("APP_SHELL v0.3.54 precaches geometry, backup and result-export dependencie
     assert.deepEqual(installed.names, ["yutori-v0.3.54"]);
     const dependencies = ["/assets/yutori-sheet-geometry.js", "/assets/yutori-backup-archive.js", "/assets/yutori-backup-storage.js", "/assets/yutori-backup.js", "/assets/yutori-score-distribution.js"];
     const geometryAssets = ["/assets/test-mark-name-header.svg", "/assets/fonts/ruriru/RuRiRuFontv2.ttf", "/assets/pdfjs/pdf.min.js", "/assets/pdfjs/pdf.worker.min.js"];
-    const exportAssets = ["/assets/yutori-assessment-context.js", "/assets/yutori-results-export.js", "/assets/yutori-grading-lifecycle.js", "/assets/yutori-class-identity.js"];
+    const exportAssets = ["/assets/yutori-academic-years.js", "/assets/yutori-assessment-context.js", "/assets/yutori-results-export.js", "/assets/yutori-grading-lifecycle.js", "/assets/yutori-class-identity.js"];
     for (const asset of [...dependencies, ...geometryAssets, ...exportAssets, "/assets/backup.svg"]) assert.ok(installed.paths.includes(asset), `precache missing ${asset}`);
     assert.ok(installed.paths.indexOf(dependencies[0]) < installed.paths.indexOf(dependencies[1]));
     assert.ok(installed.paths.indexOf(dependencies[1]) < installed.paths.indexOf(dependencies[2]));
@@ -92,8 +92,9 @@ test("APP_SHELL v0.3.54 precaches geometry, backup and result-export dependencie
       backup: typeof YutoriBackup.savePrimaryBackup,
       restore: typeof YutoriBackup.replaceWithCandidate })),
     { ready: true, codec: "function", storage: "function", backup: "function", restore: "function" });
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
       const context = { schoolName: "合成小", grade: "6", className: "青組", academicYear: 2026, term: "firstHalf" };
+      await commitGradingAcademicYear("R8");
       const session = { id: "synthetic-a", testName: "オフライン合成", questions: ["q"],
         classes: ["blue"], answers: { blue: [{ no: 1, name: "合成児童" }] },
         grades: { "blue::1::0": { mark: "ok" } },
@@ -104,7 +105,7 @@ test("APP_SHELL v0.3.54 precaches geometry, backup and result-export dependencie
     const filters = page.locator("#resultsExportControls");
     await filters.getByLabel("学校", { exact: true }).selectOption("合成小");
     await filters.getByLabel("学年", { exact: true }).selectOption("6");
-    await filters.getByLabel("年度", { exact: true }).selectOption("2026");
+    await filters.getByLabel("年度", { exact: true }).selectOption("gregorian:2026");
     await page.getByRole("searchbox", { name: "検索" }).fill("オフライン合成");
     const match = page.locator("#resultsExportMatches").getByRole("checkbox");
     assert.equal(await match.count(), 1);
@@ -112,7 +113,7 @@ test("APP_SHELL v0.3.54 precaches geometry, backup and result-export dependencie
     const pendingCsv = page.waitForEvent("download");
     await page.getByRole("button", { name: "CSVを書き出す", exact: true }).click();
     const csv = await pendingCsv;
-    assert.equal(csv.suggestedFilename(), "合成小_2026年度_6年_テスト結果.csv");
+    assert.equal(csv.suggestedFilename(), "合成小_R8_6年_青組_前期_テスト結果.csv");
     assert.equal(await readFile(await csv.path(), "utf8"), '\uFEFF"クラス","出席番号","氏名","オフライン合成（前期・1点満点）"\r\n"青組",1,"合成児童",1\r\n');
     await page.getByRole("button", { name: "各種設定", exact: true }).click();
     await page.getByRole("button", { name: "バックアップ設定", exact: true }).click();

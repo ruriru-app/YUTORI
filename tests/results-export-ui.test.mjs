@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { parseResultsCsv } from "./helpers/csv-parser.mjs";
 import path from "node:path";
 import test, { before, beforeEach, afterEach, after } from "node:test";
 import { createYutoriBrowser } from "./helpers/yutori-browser.mjs";
@@ -21,6 +22,7 @@ afterEach(async () => { await page?.context().close(); assert.deepEqual(pageErro
 after(async () => { await harness?.close(); });
 
 const east = { schoolName: "東小", grade: "6", academicYear: 2026, term: "term1", className: "１組" };
+const writtenEast = { ...east, academicYear:{key:"gregorian:2026",label:"2026"} };
 const west = { ...east, schoolName: "西小" };
 const second = { ...east, className: "２組" };
 const hostile = '<img src=x onerror="window.fixtureExecuted=true">';
@@ -71,7 +73,7 @@ async function openResults() {
 async function setScope(school = "東小", grade = "6", year = "2026") {
   await filters().getByLabel("学校", { exact: true }).selectOption(school);
   await filters().getByLabel("学年", { exact: true }).selectOption(grade);
-  await filters().getByLabel("年度", { exact: true }).selectOption(year);
+  await filters().getByLabel("年度", { exact: true }).selectOption({label: year+"年度"});
 }
 async function openScope(...scope) {
   await openResults();
@@ -141,7 +143,7 @@ test("school, grade and year are required; optional filters partition matches an
   assert.equal(await count(), 0);
   await filters().getByLabel("学年", { exact: true }).selectOption("6");
   assert.equal(await count(), 0);
-  await filters().getByLabel("年度", { exact: true }).selectOption("2026");
+  await filters().getByLabel("年度", { exact: true }).selectOption("gregorian:2026");
   assert.equal(await count(), 3);
   assert.equal(await matches().locator('input:checked').count(), 0);
   await filters().getByLabel("学期", { exact: true }).selectOption("term1");
@@ -189,20 +191,48 @@ test("visible bulk actions leave hidden selections intact and first-selection co
   assert.deepEqual((await preview().getByRole("columnheader").allTextContents()).slice(3),
     ["読解 B（２学期・10点満点）", "計算 A（１学期・10点満点）"]);
   acceptConfirmation = false;
-  await filters().getByLabel("年度", { exact: true }).selectOption("2025");
-  assert.equal(await filters().getByLabel("年度", { exact: true }).inputValue(), "2026");
+  await filters().getByLabel("年度", { exact: true }).selectOption("gregorian:2025");
+  assert.equal(await filters().getByLabel("年度", { exact: true }).inputValue(), "gregorian:2026");
   assert.match(dialogs.at(-1), /選択/);
   acceptConfirmation = true;
   await filters().getByLabel("学年", { exact: true }).selectOption("5");
   assert.equal(await selected().getByRole("button", { name: /選択を解除/ }).count(), 0);
   await setScope();
   await choose(matches(), /計算 A.*１組/).check();
-  await filters().getByLabel("年度", { exact: true }).selectOption("2025");
+  await filters().getByLabel("年度", { exact: true }).selectOption("gregorian:2025");
   assert.equal(await selected().getByRole("button", { name: /選択を解除/ }).count(), 0);
   await setScope();
   await choose(matches(), /計算 A.*１組/).check();
   await filters().getByLabel("学校", { exact: true }).selectOption("西小");
   assert.equal(await selected().getByRole("button", { name: /選択を解除/ }).count(), 0);
+});
+
+test("CSV name follows real hidden selections, preferred year aliases and canceled scope changes", async () => {
+  const first={...east,schoolName:"合成小",className:"1組"};
+  const r8={key:"gregorian:2026",label:"R8"};
+  const two={...first,academicYear:{...r8,label:"令和8年度"},term:"term2"};
+  await seed(testSession("one","同名",{one:first, two:{...first,className:"2組"}}),
+    testSession("other","同名",{one:two},{reporting:{version:2,classes:{one:two}}}),previousYear);
+  await page.evaluate(()=>commitGradingAcademicYear("R8"));
+  await openScope("合成小","6","R8");
+  await filters().getByLabel("学期",{exact:true}).selectOption("term1");
+  await choose(matches(),/1組.*取込ID：one/).check();
+  assert.equal((await csv()).filename,"合成小_R8_6年_1組_１学期_テスト結果.csv");
+  await otherToggle().click();
+  await choose(others(),/1組.*取込ID：other/).check();
+  await otherToggle().click();
+  assert.equal((await csv()).filename,"合成小_R8_6年_1組_１学期・２学期_テスト結果.csv");
+  await choose(matches(),/2組/).check();
+  await filters().getByLabel("クラス",{exact:true}).selectOption("one");
+  acceptConfirmation=false;
+  await filters().getByLabel("年度",{exact:true}).selectOption("gregorian:2025");
+  assert.equal((await csv()).filename,"合成小_R8_6年_１学期・２学期_テスト結果.csv");
+  await page.evaluate(()=>commitGradingAcademicYear("令和8年度"));
+  await openResults();
+  const file=await csv();
+  assert.equal(file.filename,"合成小_令和8年度_6年_１学期・２学期_テスト結果.csv");
+  assert.deepEqual(parseResultsCsv(file.text).slice(1).map(row=>row.map(cell=>cell.value)),
+    [["1組","1","'=架空 太郎","7","7"],["2組","1","'=架空 太郎","7","対象外"]]);
 });
 
 test("year and affiliation recovery works before any scope exists and preserves each orphan’s data", async () => {
@@ -235,9 +265,9 @@ test("year and affiliation recovery works before any scope exists and preserves 
   assert.equal(await matches().getByRole("checkbox").count(), 3);
   assert.equal(await matches().locator("input:checked").count(), 0);
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem(sessionsKey())));
-  assert.deepEqual(saved, [ { ...unset, reporting: { version: 1, classes: { one: east } } },
-    { ...incomplete, reporting: { version: 1, classes: { missing: { ...east, className: "３組" } } } },
-    { ...orphan, reporting: { version: 1, classes: { gone: { ...east, className: "４組" } } } } ]);
+  assert.deepEqual(saved, [ { ...unset, reporting: { version: 2, classes: { one: writtenEast } } },
+    { ...incomplete, reporting: { version: 2, classes: { missing: { ...writtenEast, className: "３組" } } } },
+    { ...orphan, reporting: { version: 2, classes: { gone: { ...writtenEast, className: "４組" } } } } ]);
 });
 
 test("repair remains global before scope, then excludes known foreign boundaries and clears hidden checks", async () => {
@@ -280,7 +310,7 @@ test("repair remains global before scope, then excludes known foreign boundaries
   await filters().getByLabel("学年", { exact: true }).selectOption("5");
   assert.equal(await choose(repair(), /別の学年/).isChecked(), false);
   await filters().getByLabel("学年", { exact: true }).selectOption("6");
-  await filters().getByLabel("年度", { exact: true }).selectOption("2025");
+  await filters().getByLabel("年度", { exact: true }).selectOption("gregorian:2025");
   assert.equal(await choose(repair(), /別の年度/).isChecked(), false);
 });
 
@@ -306,24 +336,25 @@ test("confirmed selections with unset terms can be edited in one batch without c
     ["区分一括 A（２学期・10点満点）", "区分一括 B（２学期・10点満点）"]);
   assert.equal(await choose(matches(), /区分一括 A.*２組.*学期未設定/).isChecked(), false);
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem(sessionsKey()))), [
-    { ...x, reporting: { version: 1, classes: { one: { ...east, term: "term2" }, two: unsetSecond } } },
-    { ...y, reporting: { version: 1, classes: { one: { ...east, term: "term2" } } } },
+    { ...x, reporting: { version: 2, classes: { one: { ...writtenEast, term: "term2" }, two: unsetSecond } } },
+    { ...y, reporting: { version: 2, classes: { one: { ...writtenEast, term: "term2" } } } },
   ]);
 });
 
 test("editing selected context respects cancellation, quota failure and backup exclusion, then removes moved selections", async () => {
   await seed(a, b, previousYear);
-  await openScope();
+  await page.evaluate(()=>commitGradingAcademicYear("R8"));
+  await openResults(); await setScope("東小","6","R8");
   await choose(matches(), /計算 A.*１組/).check();
   await choose(matches(), /読解 B/).check();
   const openEditor = () => selected().getByRole("button", { name: /計算 A.*区分を設定/ }).click();
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem(sessionsKey())));
   await openEditor();
-  await fillEditor("2025");
+  await fillEditor("R7");
   await cancel().click();
   assert.deepEqual(await read(), [a, b, previousYear]);
   await openEditor();
-  await fillEditor("2025");
+  await fillEditor("R7");
   await page.evaluate(() => {
     globalThis.fixtureSetItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function(key, value) {
@@ -349,8 +380,9 @@ test("editing selected context respects cancellation, quota failure and backup e
   assert.match(await notices().innerText(), /区分.*変|範囲.*外/);
   assert.doesNotMatch(await selected().innerText(), /計算 A/);
   assert.match(await selected().innerText(), /読解 B/);
-  assert.deepEqual(await read(), [{ ...a, reporting: { version: 1, classes: { one: { ...east, academicYear: 2025 }, two: second } } }, b, previousYear]);
+  assert.deepEqual(await read(), [{ ...a, reporting: { version: 2, classes: { one: { ...east, academicYear: {key:"gregorian:2025",label:"R7"} }, two: second } } }, b, previousYear]);
   assert.doesNotMatch((await csv()).text, /計算 A/);
+  assert.equal(await page.evaluate(()=>readAcademicYearPreferences().book.current.label),"R8");
 });
 
 test("real download contains a hand-checked scoped BOM CSV and does not touch originals, scores, PDFs or shelf state", async () => {
@@ -393,7 +425,7 @@ test("real download contains a hand-checked scoped BOM CSV and does not touch or
   assert.equal(await preview().getByRole("row").count(), 7);
   assert.match(await screen().innerText(), /東小・6年・2026年度.*6行.*2テスト列/);
   assert.doesNotMatch(await page.locator("#workspaceHint").innerText(), /先に/);
-  assert.deepEqual(await csv(), { filename: "東小_2026年度_6年_テスト結果.csv", text:
+  assert.deepEqual(await csv(), { filename: "東小_2026_6年_１学期・２学期_テスト結果.csv", text:
     "\uFEFF\"クラス\",\"出席番号\",\"氏名\",\"'=集計（１学期・10点満点）\",\"読解 B（２学期・10点満点）\"\r\n" +
     "\"１組\",1,\"'=架空 太郎\",7,7\r\n\"１組\",2,\"欠席者\",\"欠席\",\"対象外\"\r\n" +
     "\"１組\",3,\"未採点者\",\"未採点\",\"対象外\"\r\n\"１組\",4,\"途中者\",\"採点途中\",\"対象外\"\r\n" +
@@ -596,27 +628,33 @@ test("a failed pending grade blocks result export until it is durable, both at e
 });
 
 test("a full backup and replacement restore reproduce the same scoped CSV even when current class settings disagree", async () => {
-  await seed(a, b, otherSchool);
-  await page.evaluate(() => {
+  const mixed = {...b, gradingLifecycle:{version:1,state:"finished",changedAt:7}, reporting:{version:2,classes:{one:{...east,academicYear:{key:"gregorian:2026",label:"令和8年度"},term:"term2"}}}};
+  await seed(a, mixed, otherSchool);
+  await page.evaluate(async () => {
+    await commitGradingAcademicYear("R8");
     localStorage.setItem(CLASS_PROFILES_KEY, JSON.stringify({
       one: { schoolName: "現在の学校", grade: "2", className: "現在の組" }
     }));
   });
-  await openScope();
+  await openScope("東小","6","R8");
   const exportEast = async () => {
     await screen().getByRole("button", { name: "表示中をすべて選択" }).click();
     return csv();
   };
   const before = await exportEast();
-  assert.equal(before.filename, "東小_2026年度_6年_テスト結果.csv");
+  assert.equal(before.filename, "東小_R8_6年_１学期・２学期_テスト結果.csv");
   assert.match(before.text, /計算 A（１学期・10点満点）.*読解 B（２学期・10点満点）/);
   assert.doesNotMatch(before.text, /現在の学校|現在の組|西小だけ/);
   assert.equal(await createBackup(), "v0.3.54");
   await seed(otherSchool, previousYear);
+  await page.evaluate(()=>commitGradingAcademicYear("R9"));
   await restoreBackup();
-  await openScope();
+  assert.equal(await page.locator("#gradingAcademicYear").inputValue(),"R8");
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem(sessionsKey())).find(x=>x.id==="b").gradingLifecycle),mixed.gradingLifecycle);
+  await openScope("東小","6","R8");
   assert.deepEqual(await exportEast(), before);
-  await setScope("西小");
+  assert.deepEqual(parseResultsCsv(before.text)[1].map(c=>c.value),["１組","1","\'=架空 太郎","7","7"]);
+  await setScope("西小","6","R8");
   await screen().getByRole("button", { name: "表示中をすべて選択" }).click();
   assert.match((await csv()).text, /西小だけ（１学期・10点満点）/);
 });
@@ -630,7 +668,9 @@ test("an older backup remains unassigned after full replacement until an affilia
   })));
   assert.equal(await createBackup("v0.3.40"), "v0.3.40");
   await seed(a, b);
+  await page.evaluate(()=>commitGradingAcademicYear("R9"));
   await restoreBackup();
+  assert.equal(await page.evaluate(()=>localStorage.getItem("yutori_academic_year_preferences_v1")),null);
   await openResults();
   assert.equal(await csvButton().isDisabled(), true);
   assert.equal(await matches().getByRole("checkbox").count(), 0);
@@ -655,11 +695,25 @@ for (const width of [320, 1200]) test(`results workspace fits ${width}px with in
   await checkbox.locator("..").tap();
   assert.equal(await checkbox.isChecked(), true);
   const bounds = await checkbox.boundingBox();
-  assert.ok(bounds.width >= 15 && bounds.width <= 24 && bounds.height <= 24, JSON.stringify(bounds));
-  assert.equal(await checkbox.locator("..").evaluate(label => {
-    const text = label.querySelector("span");
-    return label.getBoundingClientRect().height >= 38 && getComputedStyle(text).whiteSpace === "nowrap";
-  }), true);
+  const card = checkbox.locator("xpath=../..");
+  const height = (await card.boundingBox()).height;
+  if (process.env.YUTORI_YEAR_CAPTURE) {
+    await card.scrollIntoViewIfNeeded();
+    await page.screenshot({path:path.join(process.env.YUTORI_YEAR_CAPTURE+"-"+width+".png")});
+    console.log(`card width=${width} height=${height}px`);
+  }
+  assert.deepEqual(await filters().locator("label").allTextContents().then(xs => xs.slice(0,4).map(x=>x.slice(0,2))), ["年度","学校","学年","学期"]);
+  for (const label of (await filters().locator("label").all()).slice(0,4)) {
+    const aligned=await label.evaluate(el=>{
+      const range=document.createRange();range.selectNodeContents(el.firstChild);
+      const text=range.getBoundingClientRect(), select=el.querySelector("select").getBoundingClientRect();
+      return select.left>=text.right && text.top<select.bottom && text.bottom>select.top;
+    });
+    assert.ok(aligned);
+  }
+  assert.deepEqual([bounds.width,bounds.height],[18,18]);
+  if(width===1200) assert.ok(height>=50 && height<=61, String(height));
+  assert.ok((await card.getByRole("button").boundingBox()).height>=36);
   await selected().getByRole("button", { name: /合成サンプル 1.*１組.*選択を解除/ }).tap();
   assert.equal(await checkbox.isChecked(), false);
   await screen().getByRole("button", { name: "表示中をすべて選択" }).click();

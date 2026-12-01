@@ -10,7 +10,11 @@
   const isRecord = value => Object.prototype.toString.call(value) === "[object Object]";
   const own = (object, key) => isRecord(object) && Object.hasOwn(object, key) ? object[key] : undefined;
   const validKey = value => typeof value === "string" && value.trim() !== "" && !forbiddenKeys.has(value);
-  const validYear = value => Number.isInteger(value) && value >= 1000 && value <= 9999;
+  function normalizedYear(raw, version = 2) {
+    if (version === 1 && raw !== null && typeof raw !== "number") return undefined;
+    try { return root.YutoriAcademicYears.readYear(raw, { allowUnknown: true }); }
+    catch { return undefined; }
+  }
   const affiliationFields = ["schoolName", "grade", "className"];
 
   class AssessmentContextError extends Error {
@@ -28,10 +32,10 @@
       ...(typeof classKey === "string" ? { classKey } : {}) };
   }
 
-  function periodProblems(academicYear, term, { allowUnknownYear = false, allowUnknownTerm = false } = {}, session, classKey) {
+  function periodProblems(academicYear, term, { allowUnknownYear = false, allowUnknownTerm = false, version = 2 } = {}, session, classKey) {
     const problems = [];
-    if (!validYear(academicYear) && !(allowUnknownYear && academicYear === null)) {
-      problems.push(problem("invalid-academic-year", "年度を西暦４桁で入力してください。", session, classKey));
+    if (!normalizedYear(academicYear, version) && !(allowUnknownYear && academicYear === null)) {
+      problems.push(problem("invalid-academic-year", "年度の入力・保存形式を確認してください。", session, classKey));
     }
     if (!termValues.has(term) && !(allowUnknownTerm && term === null)) {
       problems.push(problem("invalid-term", "学期を選択してください。", session, classKey));
@@ -51,8 +55,8 @@
   function reportingProblem(reporting, session, classKey) {
     if (!isRecord(reporting)) return problem("invalid-reporting", "保存された年度・学期・所属の形式が正しくありません。", session, classKey);
     const version = own(reporting, "version");
-    if (version !== 1) {
-      return Number.isInteger(version) && version > 1
+    if (version !== 1 && version !== 2) {
+      return Number.isInteger(version) && version > 2
         ? problem("unsupported-reporting-version", "この年度・学期・所属の保存形式には対応していません。", session, classKey)
         : problem("invalid-reporting", "保存された年度・学期・所属の形式が正しくありません。", session, classKey);
     }
@@ -67,7 +71,7 @@
 
   function copyContext(context) {
     const { academicYear, term, schoolName, grade, className } = context;
-    return { academicYear, term, schoolName, grade, className };
+    return { academicYear: normalizedYear(academicYear), term, schoolName, grade, className };
   }
 
   function defaultAcademicYear(now = new Date()) {
@@ -82,7 +86,7 @@
       if (!validKey(key)) problems.push(problem("invalid-class-key", "使用できないクラス識別子です。", null, key));
     }
     if (problems.length) throw new AssessmentContextError(problems);
-    return { version: 1, classes: Object.fromEntries(classKeys.map(key => [key, { academicYear, term, ...profileAffiliation(own(profiles, key), key) }])) };
+    return { version: 2, classes: Object.fromEntries(classKeys.map(key => [key, { academicYear: normalizedYear(academicYear), term, ...profileAffiliation(own(profiles, key), key) }])) };
   }
 
   function readContext(session, classKey, profiles = {}) {
@@ -98,8 +102,22 @@
     if (issue) return invalid([issue]);
     if (!Object.hasOwn(reporting.classes, classKey)) return legacy();
     const context = reporting.classes[classKey];
-    const problems = contextProblems(context, { allowUnknownYear: true, allowUnknownTerm: true }, session, classKey);
+    const problems = contextProblems(context, { allowUnknownYear: true, allowUnknownTerm: true, version: reporting.version }, session, classKey);
     return problems.length ? invalid(problems) : { context: copyContext(context), suggestion: null, state: "stored", problems: [] };
+  }
+
+  // Partial snapshots may exclude a candidate, never confirm one.
+  function readScopeEvidence(session, classKey) {
+    const reporting = own(session, "reporting");
+    if (typeof classKey !== "string" || reportingProblem(reporting)) return {};
+    const context = own(reporting.classes, classKey), evidence = {};
+    for (const field of ["schoolName", "grade"]) {
+      const text = own(context, field);
+      if (typeof text === "string" && text.trim()) evidence[field] = text;
+    }
+    const year = normalizedYear(own(context, "academicYear"), reporting.version);
+    if (year) evidence.academicYear = year;
+    return evidence;
   }
 
   function withContextUpdates(session, updates) {
@@ -117,7 +135,15 @@
     }
     if (problems.length) throw new AssessmentContextError(problems);
     if (!entries.length) return { ...session };
-    return { ...session, reporting: { ...reporting, classes: { ...reporting.classes,
+    if (reporting.version === 1) {
+      for (const [key, sibling] of Object.entries(reporting.classes)) {
+        const raw = own(sibling, "academicYear");
+        if (!Object.hasOwn(updates, key) && isRecord(raw) && normalizedYear(raw)) {
+          throw new AssessmentContextError([problem("ambiguous-legacy-year", `「${key}」の保存年度も明示的に修正してください。`, session, key)]);
+        }
+      }
+    }
+    return { ...session, reporting: { ...reporting, version: 2, classes: { ...reporting.classes,
       ...Object.fromEntries(entries.map(([classKey, context]) => [classKey, copyContext(context)])) } } };
   }
 
@@ -135,5 +161,5 @@
     return { ...reporting, classes };
   }
 
-  root.YutoriAssessmentContext = Object.freeze({ TERMS, AssessmentContextError, defaultAcademicYear, createReporting, readContext, withContextUpdates, renameReportingClass });
+  root.YutoriAssessmentContext = Object.freeze({ TERMS, AssessmentContextError, defaultAcademicYear, createReporting, readContext, readScopeEvidence, withContextUpdates, renameReportingClass });
 })(globalThis);

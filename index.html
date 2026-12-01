@@ -3314,6 +3314,7 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
 .results-export-controls legend{padding:8px 0 0;font-size:13px;font-weight:800;color:var(--brown)}
 .results-export-controls label,.results-context-editor label{display:grid;gap:4px;font-size:12px;font-weight:700;min-width:0}
 .results-export-controls label+label{margin-top:8px}
+.results-export-controls label{grid-template-columns:3em minmax(0,1fr);align-items:center;gap:8px}
 .results-export-controls :is(input,select),.results-context-editor :is(input,select){width:100%;min-width:0;min-height:36px}
 #resultsExportScreen{color:var(--brown);min-width:0;overflow-wrap:anywhere}
 .results-export-stack{display:grid;gap:10px;min-width:0}
@@ -3328,13 +3329,13 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
 .results-export-list{list-style:none;padding:0;margin:0;display:grid;gap:4px}
 .results-export-list li{min-width:0;padding:3px 8px;border-radius:8px;background:#faf7f4}
 .results-export-list .results-export-empty{padding:6px 8px;color:var(--muted);font-size:12px}
-.results-export-check{min-height:38px;display:flex;align-items:center;gap:8px;cursor:pointer}
+.results-export-list .results-export-card{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:center;min-height:54px}
+.results-export-card button{grid-column:2;grid-row:1/3}
+.results-export-check{min-height:24px;display:flex;align-items:center;gap:8px;cursor:pointer}
 .results-export-check input[type=checkbox]{inline-size:18px;block-size:18px;width:18px;height:18px;min-width:18px;min-height:18px;flex:0 0 18px;margin:0;padding:0;accent-color:#8b5939}
-.results-export-check span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.results-export-check span{min-width:0;overflow-wrap:anywhere;font-size:13px}
 .results-export-check .results-export-import-label{white-space:normal;overflow-wrap:anywhere}
-.results-export-candidate-footer{display:flex;align-items:center;gap:7px;margin:0 0 3px 26px}
-.results-export-candidate-footer .results-export-candidate-meta{flex:1;min-width:0;margin:0;font-size:11px}
-.results-export-candidate-footer button{flex:none}
+.results-export-card .results-export-candidate-meta{grid-column:1;grid-row:2;min-width:0;margin:0 0 0 26px;overflow-wrap:anywhere;font-size:11px;line-height:1.3}
 .results-export-selected-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 8px}
 .results-export-selected-row span{font-size:13px}
 .results-export-notices:empty{display:none}
@@ -3423,7 +3424,8 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
       <div class="special-sidebar-section">
         <h3>新しく採点を始める</h3>
         <label>対象テスト<select id="gradingTestSet"></select></label>
-        <label>年度（西暦４桁）<input id="gradingAcademicYear" type="number" inputmode="numeric" min="1000" max="9999" step="1" required></label>
+        <label>年度<input id="gradingAcademicYear" type="text" list="gradingAcademicYearChoices" required onchange="gradingAcademicYearChanged()"></label>
+        <datalist id="gradingAcademicYearChoices"></datalist>
         <label>学期<select id="gradingTerm" required><option value="">学期を選択してください</option></select></label>
         <div class="special-field-label">対象クラス</div>
         <details id="classPicker" class="class-picker" ontoggle="handleClassPickerToggle(this)">
@@ -3562,9 +3564,9 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
       <div class="sidebar-panel-title">出力範囲と絞り込み</div>
       <fieldset id="resultsExportScopeFields">
         <legend>出力範囲（必須）</legend>
+        <label>年度<select id="resultsExportYear" aria-label="年度" required onchange="setResultsExportScope('academicYear', this.value)"></select></label>
         <label>学校<select id="resultsExportSchool" aria-label="学校" required onchange="setResultsExportScope('schoolName', this.value)"></select></label>
         <label>学年<select id="resultsExportGrade" aria-label="学年" required onchange="setResultsExportScope('grade', this.value)"></select></label>
-        <label>年度<select id="resultsExportYear" aria-label="年度" required onchange="setResultsExportScope('academicYear', this.value)"></select></label>
       </fieldset>
       <fieldset id="resultsExportFilterFields">
         <legend>絞り込み（任意）</legend>
@@ -4184,7 +4186,8 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
     <h2 id="resultsContextEditorHeading">出力区分の設定</h2>
     <p>対象の保存済み採点データだけを変更します。学校・学年・クラス表示名を確認してください。</p>
     <fieldset id="resultsContextPeriod">
-      <label>年度<input id="resultsContextYear" type="number" min="1000" max="9999" step="1" required></label>
+      <label>年度<input id="resultsContextYear" type="text" list="resultsContextYearChoices" required></label>
+      <datalist id="resultsContextYearChoices"></datalist>
       <label>学期<select id="resultsContextTerm" aria-label="学期" required></select></label>
     </fieldset>
     <div id="resultsContextAffiliations"></div>
@@ -5529,7 +5532,7 @@ function resultsAction(text,handler,label=text){
   return button;
 }
 function resultsExportHasScope({schoolName,grade,academicYear}=resultsExportState.scope){
-  return Boolean(schoolName?.trim()&&grade?.trim()&&Number.isInteger(academicYear)&&academicYear>=1000&&academicYear<=9999);
+  return Boolean(schoolName?.trim()&&grade?.trim()&&academicYear?.key);
 }
 function resultsExportConfirmed(candidate){
   const context=candidate.contextRead.context;
@@ -5555,7 +5558,7 @@ function identifyResultsExportRetakes(candidates){
   const groups=new Map();
   for(const candidate of candidates.filter(resultsExportHasIdentity)){
     const context=candidate.contextRead.context;
-    const key=JSON.stringify([context?.schoolName,context?.grade,context?.academicYear,resultsExportTitle(candidate),context?.className||candidate.classKey]);
+    const key=JSON.stringify([context?.schoolName,context?.grade,context?.academicYear?.key,resultsExportTitle(candidate),context?.className||candidate.classKey]);
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key).push(candidate);
   }
@@ -5568,12 +5571,12 @@ function resultsExportTermLabel(value){
 }
 function resultsExportScopeLabel(){
   const {schoolName,grade,academicYear}=resultsExportState.scope;
-  return `${schoolName}・${gradeLabel(grade)}・${academicYear}年度`;
+  return `${schoolName}・${gradeLabel(grade)}・${YutoriAcademicYears.formatYear(academicYear)}`;
 }
 function resultsExportCandidateMeta(candidate){
   const {session,classKey,problems,contextRead}=candidate;
   const details=[session.subject,session.unit].filter(value=>typeof value==="string"&&value.trim());
-  if(contextRead.context?.academicYear!=null)details.push(`${contextRead.context.academicYear}年度`);
+  if(contextRead.context?.academicYear)details.push(YutoriAcademicYears.formatYear(contextRead.context.academicYear));
   if(problems.length)return [...details,"採点人数は確認が必要"].join(" ・ ");
   if(!resultsExportCandidateCounts.has(candidate)){
     let complete=0,incomplete=0,absent=0;
@@ -5666,8 +5669,8 @@ function resultsExportGroups(){
   };
 }
 function setResultsExportScope(field,value){
-  const state=resultsExportState,next=field==="academicYear"?(value?Number(value):null):value;
-  if(state.scope[field]===next)return;
+  const state=resultsExportState,next=field==="academicYear"?(resultsExportYears().find(year=>year.key===value)||null):value;
+  if(field==="academicYear"?state.scope[field]?.key===next?.key:state.scope[field]===next)return;
   if(state.selectedKeys.size&&!confirm("出力範囲を変更すると現在の選択が解除されます。変更しますか？")){renderResultsExport();return}
   state.scope[field]=next;
   state.selectedKeys.clear();state.columnOrder=[];
@@ -5734,6 +5737,10 @@ function resultsExportGradeOptions(values){
     return [grade,labels.get(label)>1?`${label}（登録値：${grade}）`:label];
   }).sort((a,b)=>a[1].localeCompare(b[1],"ja",{numeric:true}));
 }
+function resultsExportYears(){
+  const history=resultsExportState.candidates.filter(resultsExportHasIdentity).map(row=>row.contextRead.context?.academicYear).filter(Boolean);
+  return YutoriAcademicYears.listYears(readAcademicYearPreferences().book||YutoriAcademicYears.emptyBook(),history);
+}
 function renderResultsExportOptions({matches,others}){
   const {scope,filters,candidates}=resultsExportState;
   const contexts=(resultsExportReady?candidates:[]).filter(resultsExportHasIdentity).map(row=>row.contextRead.context).filter(Boolean);
@@ -5742,7 +5749,9 @@ function renderResultsExportOptions({matches,others}){
   const scoped=[...matches,...others].filter(resultsExportHasIdentity);
   resultsExportOptions(resultsEl("resultsExportSchool"),unique(contexts.map(row=>row.schoolName)),scope.schoolName,"学校を選択");
   resultsExportOptions(resultsEl("resultsExportGrade"),resultsExportGradeOptions(contexts.map(row=>row.grade)),scope.grade,"学年を選択");
-  resultsExportOptions(resultsEl("resultsExportYear"),unique(contexts.map(row=>row.academicYear),year=>`${year}年度`).reverse(),scope.academicYear,"年度を選択");
+  const years=resultsExportYears();
+  if(scope.academicYear)scope.academicYear=years.find(year=>year.key===scope.academicYear.key)||scope.academicYear;
+  resultsExportOptions(resultsEl("resultsExportYear"),years.map(year=>[year.key,YutoriAcademicYears.formatYear(year)]),scope.academicYear?.key,"年度を選択");
   resultsExportOptions(resultsEl("resultsExportTerm"),YutoriAssessmentContext.TERMS.map(({value,label})=>[value,label]),filters.term,"すべての学期");
   resultsExportOptions(resultsEl("resultsExportClass"),scoped.map(row=>[row.classKey,row.contextRead.context.className]),filters.classKey,"すべてのクラス");
   resultsExportOptions(resultsEl("resultsExportSubject"),unique(scoped.map(row=>typeof row.session.subject==="string"?row.session.subject:"")),filters.subject,"すべての教科");
@@ -5774,12 +5783,11 @@ function renderResultsExportCandidates(id,candidates,empty,repair=false){
     });
     if(candidate.key===restoreFocus)nextFocus=check;
     label.append(check,copy);row.append(label);
-    const footer=document.createElement("div");
-    footer.className="results-export-candidate-footer";
-    footer.append(resultsText("p",resultsExportCandidateMeta(candidate),"results-export-candidate-meta"));
-    if(resultsExportCanEdit(candidate))footer.append(resultsAction("年度・学期を設定",
+    row.className="results-export-card";
+    row.append(resultsText("p",resultsExportCandidateMeta(candidate),"results-export-candidate-meta"));
+    if(resultsExportCanEdit(candidate))row.append(resultsAction("年度・学期を設定",
       ()=>openResultsContextEditor([candidate.key]),`${resultsExportLabel(candidate)}：年度・学期を設定`));
-    row.append(footer);contents.append(row);
+    contents.append(row);
   }
   if(!candidates.length)contents.append(resultsText("li",empty,"results-export-empty"));
   host.replaceChildren(contents);
@@ -5887,9 +5895,10 @@ function openResultsContextEditor(keys){
   const rows=[...matches,...others,...repair].filter(row=>selected.has(row.key)&&resultsExportCanEdit(row));
   // Do not silently apply a requested batch to a different subset.
   if(!rows.length||rows.length!==selected.size)return;
-  const years=new Set(rows.map(row=>row.contextRead.context?.academicYear??null));
+  const years=new Map(rows.map(row=>{const year=row.contextRead.context?.academicYear;return [year?.key,year?.label]}));
+  resultsEl("resultsContextYearChoices").replaceChildren(...resultsExportYears().map(year=>new Option(year.label,year.label)));
   const terms=new Set(rows.map(row=>row.contextRead.context?.term??null));
-  resultsEl("resultsContextYear").value=years.size===1?([...years][0]??""):"";
+  resultsEl("resultsContextYear").value=years.size===1?([...years.values()][0]??""):"";
   const termOptions=[...YutoriAssessmentContext.TERMS.map(({value,label})=>[value,label]),["unknown","学期未設定"]];
   resultsExportOptions(resultsEl("resultsContextTerm"),termOptions,terms.size===1?([...terms][0]??"unknown"):"","学期を選択");
   const grades=resultsExportGradeOptions([...readGradeSettings(),...resultsExportState.candidates.map(
@@ -5925,7 +5934,10 @@ function setResultsContextPending(pending){
 async function saveResultsContextEditor(){
   const edit=resultsContextEdit,dialog=resultsEl("resultsContextEditor");
   if(!dialog.open||!edit||edit.pending||!dialog.querySelector("form").reportValidity())return;
-  const academicYear=Number(resultsEl("resultsContextYear").value),value=resultsEl("resultsContextTerm").value;
+  let academicYear;
+  try{academicYear=YutoriAcademicYears.parseInput(resultsEl("resultsContextYear").value)}
+  catch(error){resultsEl("resultsContextEditorError").textContent=error.message;return}
+  const value=resultsEl("resultsContextTerm").value;
   const term=value==="unknown"?null:value,updates=new Map();
   resultsEl("resultsContextEditorError").textContent="";
   for(const {candidate,fields} of edit.entries){
@@ -5982,7 +5994,7 @@ async function downloadResultsExportCsv(){
         resultsExportNotice=["保存内容が変わりました。新しいプレビューを確認し、もう一度「CSVを書き出す」を押してください。"];
         return;
       }
-      const text=YutoriResultsExport.encodeResultsCsv(table),filename=YutoriResultsExport.resultsCsvFilename(scope,gradeLabel);
+      const text=YutoriResultsExport.encodeResultsCsv(table),filename=YutoriResultsExport.resultsCsvFilename(scope,gradeLabel,table);
       const url=URL.createObjectURL(new Blob([text],{type:"text/csv;charset=utf-8"}));
       const link=document.createElement("a");
       link.href=url;link.download=filename;document.body.append(link);
@@ -6349,27 +6361,74 @@ function pdfPageRecognition(page){
   return {text:`自動認識：${page.detectedAttendanceNo}番${group}${warnings.length?`（${warnings.join("・")}）`:""}`,warning:Boolean(warnings.length)};
 }
 
-function processPdf(){return runPersistenceOperation(operation=>processPdfUnlocked(operation),"pdf-import")}
-async function processPdfUnlocked(operation){
+const ACADEMIC_YEAR_PREFS_KEY="yutori_academic_year_preferences_v1";
+let gradingYearRevision=0;
+function readAcademicYearPreferences(){
+  const raw=localStorage.getItem(ACADEMIC_YEAR_PREFS_KEY);
+  if(raw===null)return YutoriAcademicYears.readBook(undefined);
+  try{return YutoriAcademicYears.readBook(JSON.parse(raw))}
+  catch{return YutoriAcademicYears.readBook(null)}
+}
+function renderGradingYearChoices(book){
+  const years=YutoriAcademicYears.listYears(book||YutoriAcademicYears.emptyBook(),[]);
+  resultsEl("gradingAcademicYearChoices").replaceChildren(...years.map(year=>new Option(year.label,year.label)));
+}
+async function commitGradingAcademicYear(label,operation){
+  const year=YutoriAcademicYears.parseInput(label);
+  return runPersistenceOperation(()=>{
+    const saved=readAcademicYearPreferences();
+    if(saved.state==="invalid"){
+      let version;
+      try{version=JSON.parse(localStorage.getItem(ACADEMIC_YEAR_PREFS_KEY))?.version}catch{}
+      if(operation||version!==1)throw new Error("保存された年度設定を読み取れません。元の設定を保持しました。");
+      if(!confirm("保存された年度設定が壊れています。年度候補を設定し直しますか？"))throw new DOMException("年度設定を変更しませんでした。","AbortError");
+    }
+    if(saved.book?.current?.label===year.label)return year;
+    const book=YutoriAcademicYears.rememberYear(saved.book||YutoriAcademicYears.emptyBook(),year,{makeCurrent:true});
+    localStorage.setItem(ACADEMIC_YEAR_PREFS_KEY,JSON.stringify(book));
+    renderGradingYearChoices(book);
+    return year;
+  },"grading-academic-year",operation);
+}
+async function gradingAcademicYearChanged(){
+  const input=resultsEl("gradingAcademicYear"),label=input.value,revision=++gradingYearRevision;
+  try{
+    const year=await commitGradingAcademicYear(label);
+    if(revision===gradingYearRevision&&input.value===label)input.value=year.label;
+  }catch(error){
+    if(revision!==gradingYearRevision||input.value!==label)return;
+    if(error.name!=="AbortError")alert(`年度を保存できませんでした。${error.message}`);
+    // Keep a failed write's requested label: a subsequent import must retry
+    // that year, never silently import under the last successfully saved one.
+    if(error.name==="AbortError")input.value=(readAcademicYearPreferences().book?.current||YutoriAcademicYears.defaultYear()).label;
+  }
+}
+function processPdf(){
+  const label=resultsEl("gradingAcademicYear").value,term=resultsEl("gradingTerm").value;
+  return runPersistenceOperation(operation=>processPdfUnlocked(operation,label,term),"pdf-import");
+}
+async function processPdfUnlocked(operation,label,term){
   const test=readGradingImportTests().find(item=>item.id===gradingTestSet.value);
   const classes=selectedClassNames(),files=[...pdfInput.files];
   if(!test)return alert("対象テストを選択してください。");
   if(!test.questions.length)return alert("問題が登録されているテストを選択してください。");
   if(!classes.length)return alert("対象クラスを選択してください。");
   const yearInput=document.getElementById("gradingAcademicYear"),termInput=document.getElementById("gradingTerm");
-  if(!/^[0-9]{4}$/.test(yearInput.value)||!yearInput.checkValidity()){
-    alert("年度を西暦４桁で入力してください。");yearInput.focus();return;
-  }
-  if(!YutoriAssessmentContext.TERMS.some(({value})=>value===termInput.value)){
+  let academicYear;
+  try{academicYear=YutoriAcademicYears.parseInput(label)}
+  catch(error){alert(error.message);yearInput.focus();return}
+  if(!YutoriAssessmentContext.TERMS.some(({value})=>value===term)){
     alert("学期を選択してください。");termInput.focus();return;
   }
   if(!files.length)return alert("答案PDFを選択してください。");
   if(classes.some(className=>!(gradingState.rosters[className]||[]).length))return alert("名簿が登録されていないクラスが含まれています。設定から名簿を登録してください。");
   if(files.some(file=>file.type!=="application/pdf"&&!file.name.toLowerCase().endsWith(".pdf")))return alert("PDFファイルだけを選択してください。");
   let reporting;
-  try{reporting=YutoriAssessmentContext.createReporting(classes,gradingState.classProfiles,{academicYear:Number(yearInput.value),term:termInput.value});}
+  try{reporting=YutoriAssessmentContext.createReporting(classes,gradingState.classProfiles,{academicYear,term});}
   catch(error){alert(error.message);return}
   savePendingGradingSession();
+  try{await commitGradingAcademicYear(label,operation)}
+  catch(error){alert(`年度を保存できませんでした。${error.message}`);return}
   const loadButton=document.getElementById("processPdfButton");
   loadButton.disabled=true;
   loadButton.textContent="PDFを読み込み中…";
@@ -8686,7 +8745,9 @@ window.addEventListener("load",registerYutoriServiceWorker);
 
 async function initializeYutoriApp(){
 await YutoriBackup.recoverBeforeAppStart();
- document.getElementById("gradingAcademicYear").value=String(YutoriAssessmentContext.defaultAcademicYear());
+ const yearPreferences=readAcademicYearPreferences();
+ resultsEl("gradingAcademicYear").value=(yearPreferences.book?.current||YutoriAcademicYears.defaultYear()).label;
+ renderGradingYearChoices(yearPreferences.book);
  document.getElementById("gradingTerm").append(...YutoriAssessmentContext.TERMS.map(({value,label})=>new Option(label,value)));
 outputLibraryState.shelvedIds=readOutputShelvedSessionIds();
 configureEditorWorkspace();

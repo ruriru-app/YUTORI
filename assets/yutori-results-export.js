@@ -1,7 +1,7 @@
 (function (root) {
   "use strict";
 
-  const { TERMS, AssessmentContextError, readContext } = root.YutoriAssessmentContext;
+  const { TERMS, AssessmentContextError, readContext, readScopeEvidence } = root.YutoriAssessmentContext;
   const leadingHeaders = ["クラス", "出席番号", "氏名"];
   const marks = new Set(["ok", "partial", "ng"]);
   const forbiddenKeys = new Set(["__proto__", "constructor", "prototype"]);
@@ -10,7 +10,10 @@
   const own = (record, key) => isRecord(record) && Object.hasOwn(record, key) ? record[key] : undefined;
   const nonblank = value => typeof value === "string" && value.trim() !== "";
   const validClassKey = value => nonblank(value) && !forbiddenKeys.has(value);
-  const validYear = value => Number.isInteger(value) && value >= 1000 && value <= 9999;
+  function scopeYear(raw) {
+    try { return root.YutoriAcademicYears.readYear(raw); } catch { return null; }
+  }
+  const termOrder = [...TERMS.map(({ value }) => value), null];
   const validQuestionKey = value => /^(0|[1-9]\d*)$/.test(value);
   const validPoints = value => Number.isFinite(value) && value >= 0;
   const candidateKey = (sessionId, classKey) => JSON.stringify([sessionId, classKey]);
@@ -26,9 +29,9 @@
     return Number.isSafeInteger(number) && number > 0 ? number : null;
   }
 
-  function storedV1Classes(session) {
+  function knownReportingClasses(session) {
     const reporting = own(session, "reporting");
-    return own(reporting, "version") === 1 ? own(reporting, "classes") : undefined;
+    return [1, 2].includes(own(reporting, "version")) ? own(reporting, "classes") : undefined;
   }
 
   function inspectSession(session) {
@@ -147,7 +150,7 @@
       // Recover identifiers for diagnostics only. A broken class list is not
       // permission to export based on inferred assignments.
       const recordKeys = value => isRecord(value) ? Object.keys(value) : [];
-      const inferred = validClasses ? [] : [...new Set([...recordKeys(storedV1Classes(session)), ...recordKeys(own(session, "answers"))])];
+      const inferred = validClasses ? [] : [...new Set([...recordKeys(knownReportingClasses(session)), ...recordKeys(own(session, "answers"))])];
       const classKeys = validClasses ? Array.from(classes) : inferred.length ? inferred : [null];
       const classCounts = new Map();
       for (const key of classKeys) classCounts.set(key, (classCounts.get(key) || 0) + 1);
@@ -168,9 +171,9 @@
     });
   }
 
-  const validScope = value => isRecord(value) && nonblank(value.schoolName) && nonblank(value.grade) && validYear(value.academicYear);
+  const validScope = value => isRecord(value) && nonblank(value.schoolName) && nonblank(value.grade) && Boolean(scopeYear(value.academicYear));
   const exactScope = (context, scope) => context && context.schoolName === scope.schoolName &&
-    context.grade === scope.grade && context.academicYear === scope.academicYear;
+    context.grade === scope.grade && context.academicYear?.key === scopeYear(scope.academicYear)?.key;
 
   function filterCandidates(candidates, filters) {
     const groups = { matches: [], others: [], unassigned: [] };
@@ -182,15 +185,10 @@
       // An incomplete context can be repaired here only when none of its known
       // boundaries puts it elsewhere. Never promote a profile suggestion to a match.
       if (!exactScope(context, filters)) {
-        // readContext deliberately discards invalid snapshots. A recognized v1
-        // record can still exclude a repair candidate on each independently
-        // valid boundary, even for a forbidden class key. Only read own
-        // string-keyed metadata here; it cannot create a confirmed match.
-        const untrusted = state === "invalid" && typeof classKey === "string" ? own(storedV1Classes(session), classKey) : undefined;
-        const affiliation = context || suggestion || untrusted;
+        const affiliation = context || suggestion || readScopeEvidence(session, classKey);
         const school = own(affiliation, "schoolName"), grade = own(affiliation, "grade"), year = own(affiliation, "academicYear");
         if ((!nonblank(school) || school === filters.schoolName) && (!nonblank(grade) || grade === filters.grade) &&
-            (!validYear(year) || year === filters.academicYear)) {
+            (!year || year.key === scopeYear(filters.academicYear).key)) {
           groups.unassigned.push(candidate);
         }
         continue;
@@ -352,7 +350,11 @@
       collate(a.classKey, b.classKey) || a.no - b.no).map(({ classKey, no, name, cells }) => [
       classLabels.get(classKey), no, name, ...columns.map(({ sessionId }) => cells.get(sessionId) ?? "対象外"),
     ]);
-    return { headers, rows, columns, errors };
+    return { headers, rows, columns, errors, selection: {
+      scope: { schoolName: scope.schoolName, grade: scope.grade, academicYearKey: scopeYear(scope.academicYear).key },
+      terms: termOrder.filter(term => columns.some(column => column.terms.includes(term))),
+      classes: [...classLabels].map(([key, name]) => ({ key, name })),
+    } };
   }
 
   function encodeResultsCsv(table) {
@@ -373,22 +375,62 @@
     return `\uFEFF${lines.join("\r\n")}\r\n`;
   }
 
+  function utf8Width(character) {
+    const cp = character.codePointAt(0);
+    return cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+  }
+  const utf8Size = text => Array.from(text).reduce((bytes, c) => bytes + utf8Width(c), 0);
+
   function filenamePart(value, byteLimit) {
     const safe = String(value).replace(/[<>:"/\\|?*\p{Cc}\p{Cf}]/gu, "_").trim().replace(/^\.+|\.+$/g, "");
     let result = "", bytes = 0;
     for (const character of safe) {
-      const cp = character.codePointAt(0);
-      bytes += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+      bytes += utf8Width(character);
       if (bytes > byteLimit) break;
       result += character;
     }
     return result.replace(/[.\s]+$/u, "") || "_";
   }
 
-  function resultsCsvFilename(scope, gradeLabelFn) {
+  function resultsCsvFilename(scope, gradeLabelFn, table) {
     if (!validScope(scope)) throw new AssessmentContextError([problem("invalid-scope", "学校・学年・年度を確認してください。")]);
-    const school = filenamePart(scope.schoolName, 150), grade = filenamePart(gradeLabelFn(scope.grade), 48);
-    const name = `${school}_${scope.academicYear}年度_${grade}_テスト結果.csv`;
+    const invalid = () => new AssessmentContextError([problem("invalid-table", "出力対象とプレビューを確認してください。")]);
+    if (table?.errors?.length) throw new AssessmentContextError(table.errors);
+    const selection = table?.selection, year = scopeYear(scope.academicYear);
+    if (!Array.isArray(table?.errors) || !Array.isArray(table.columns) || !table.columns.length ||
+        !Array.isArray(table.headers) || table.headers.length !== 3 + table.columns.length ||
+        !Array.isArray(table.rows) || !selection || selection.scope?.schoolName !== scope.schoolName ||
+        selection.scope?.grade !== scope.grade || selection.scope?.academicYearKey !== year.key ||
+        !Array.isArray(selection.terms) || !Array.isArray(selection.classes)) throw invalid();
+    const keys = new Set(), terms = new Set();
+    for (const column of table.columns) {
+      if (!Array.isArray(column?.terms) || !column.terms.length || column.terms.some(t => !termOrder.includes(t)) ||
+          !Array.isArray(column.classKeys) || !column.classKeys.length || column.classKeys.some(key => !validClassKey(key))) throw invalid();
+      column.classKeys.forEach(key => keys.add(key));
+      column.terms.forEach(term => terms.add(term));
+    }
+    const orderedTerms = termOrder.filter(t => terms.has(t));
+    if (selection.terms.length !== orderedTerms.length || orderedTerms.some((t,i) => selection.terms[i] !== t) ||
+        selection.classes.length !== keys.size || selection.classes.some(c => !nonblank(c?.name) || !keys.delete(c.key))) throw invalid();
+    const names = new Set(selection.classes.map(c => c.name));
+    if (leadingHeaders.some((text, i) => table.headers[i] !== text) ||
+        table.columns.some((c, i) => !nonblank(c.header) || table.headers[3+i] !== c.header) ||
+        table.rows.some(row => !Array.isArray(row) || row.length !== table.headers.length || !names.has(row[0]) ||
+          Array.from(row).some(cell => typeof cell !== "string" && !Number.isFinite(cell)))) throw invalid();
+    const labels = orderedTerms.map(t => TERMS.find(({value}) => value === t)?.label || "学期未設定");
+    const parts = [scope.schoolName, year.label, gradeLabelFn(scope.grade),
+      ...(selection.classes.length === 1 ? [selection.classes[0].name] : []), labels.join("・")];
+    // Reserve the suffix, separators and a possible device-name guard. Short
+    // components donate their remaining bytes to the longer components.
+    const suffix = "_テスト結果.csv";
+    let budget = 255 - utf8Size(suffix) - (parts.length - 1) - 1;
+    const safe = parts.map(value => filenamePart(value, 255));
+    const shortestFirst = safe.map((text, i) => [utf8Size(text), i]).sort((a,b) => a[0] - b[0]);
+    shortestFirst.forEach(([,i], index) => {
+      safe[i] = filenamePart(safe[i], Math.floor(budget / (parts.length - index)));
+      budget -= utf8Size(safe[i]);
+    });
+    const name = safe.join("_") + suffix;
     // Windows reserves these device names even when followed by an extension.
     return /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])\s*\./i.test(name) ? `_${name}` : name;
   }
