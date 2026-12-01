@@ -5146,9 +5146,8 @@ function classFullDisplayName(className){
   const schoolName=String(gradingState.classProfiles[className]?.schoolName||"").trim();
   return [schoolName,classDisplayName(className)].filter(Boolean).join("　");
 }
-function refreshGradeUi(){
-  const previousTestId=gradingState.selectedTestId||currentSavedTestId||"";
-  gradingState.testSets=readSavedTests().map(item=>({
+function readGradingImportTests(){
+  const tests=readSavedTests().map(item=>({
     id:item.id,
     name:testTileTitle(item),
     displayTitle:testDisplayTitle(item),
@@ -5169,13 +5168,19 @@ function refreshGradeUi(){
     questions:[...(item.questions||[])],
     answers:[...(item.answers||[])]
   }));
-  if(!gradingState.testSets.length){
-    gradingState.testSets=[{id:"current",name:testTileTitle(state,"現在作成中のテスト"),displayTitle:testDisplayTitle(state),testName:String(state.testName||""),grade:state.grade||"",subject:state.subject||"",unit:state.unit||"",titleVisibility:normalizeTitleVisibility(state.titleVisibility),paperSize:state.paperSize||"a4",orientation:state.orientation==="landscape"?"landscape":"portrait",rows:Number(state.rows)||10,cols:Number(state.cols)||3,flow:state.flow==="row"?"row":"column",answerLine:state.answerLine||"fourline",fourLineHeight:state.fourLineHeight||"auto",answerFormat:normalizeAnswerFormat(state),questionMode:state.questionMode==="separate"?"separate":"inline",questions:[...state.questions],answers:[...state.answers]}];
+  if(tests.length)return tests;
+  return [{id:"current",name:testTileTitle(state,"現在作成中のテスト"),displayTitle:testDisplayTitle(state),testName:String(state.testName||""),grade:state.grade||"",subject:state.subject||"",unit:state.unit||"",titleVisibility:normalizeTitleVisibility(state.titleVisibility),paperSize:state.paperSize||"a4",orientation:state.orientation==="landscape"?"landscape":"portrait",rows:Number(state.rows)||10,cols:Number(state.cols)||3,flow:state.flow==="row"?"row":"column",answerLine:state.answerLine||"fourline",fourLineHeight:state.fourLineHeight||"auto",answerFormat:normalizeAnswerFormat(state),questionMode:state.questionMode==="separate"?"separate":"inline",questions:[...state.questions],answers:[...state.answers]}];
+}
+function refreshGradeUi(){
+  const tests=readGradingImportTests(),previousTestId=gradingState.selectedTestId||currentSavedTestId||"";
+  const selectedTestId=tests.some(item=>item.id===previousTestId)?previousTestId:tests[0].id;
+  if(!gradingState.sessionId){
+    gradingState.testSets=tests;
+    gradingState.selectedTestId=selectedTestId;
   }
-  gradingState.selectedTestId=gradingState.testSets.some(item=>item.id===previousTestId)?previousTestId:gradingState.testSets[0].id;
   const testSelect=document.getElementById("gradingTestSet");
-  testSelect.innerHTML=gradingState.testSets.map(t=>`<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`).join("");
-  testSelect.value=gradingState.selectedTestId;
+  testSelect.innerHTML=tests.map(t=>`<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`).join("");
+  testSelect.value=selectedTestId;
   const classNames=Object.keys(gradingState.rosters);
   const selectedClasses=new Set(gradingState.classes);
   document.getElementById("classChecks").innerHTML=classNames.length?classNames.map((c,i)=>{
@@ -5677,7 +5682,7 @@ function pdfPageRecognition(page){
 
 function processPdf(){return runPersistenceOperation(operation=>processPdfUnlocked(operation),"pdf-import")}
 async function processPdfUnlocked(operation){
-  const test=gradingState.testSets.find(item=>item.id===gradingTestSet.value)||gradingState.testSets[0];
+  const test=readGradingImportTests().find(item=>item.id===gradingTestSet.value);
   const classes=selectedClassNames(),files=[...pdfInput.files];
   if(!test)return alert("対象テストを選択してください。");
   if(!test.questions.length)return alert("問題が登録されているテストを選択してください。");
@@ -5695,14 +5700,14 @@ async function processPdfUnlocked(operation){
   let reporting;
   try{reporting=YutoriAssessmentContext.createReporting(classes,gradingState.classProfiles,{academicYear:Number(yearInput.value),term:termInput.value});}
   catch(error){alert(error.message);return}
-  if(autoSaveTimer!==null)saveGradingSessionNowUnlocked();
+  savePendingGradingSession();
   const loadButton=document.getElementById("processPdfButton");
   loadButton.disabled=true;
   loadButton.textContent="PDFを読み込み中…";
   pdfSummary.classList.add("is-loading");
   pdfSummary.classList.remove("complete");
   revokePdfPageUrls();
-  Object.assign(gradingState,{selectedTestId:test.id,classes,files,reporting});
+  Object.assign(gradingState,{testSets:[test],selectedTestId:test.id,classes,files,reporting});
   gradingState.sessionId=`session-${Date.now()}`;
   gradingState.status="in-progress";
   gradingState.grades={};
@@ -6628,10 +6633,17 @@ function saveClassFromModal(){
   closeClassModal();
 }
 
-let autoSaveTimer=null;
+let autoSaveTimer=null,gradingSavePending=false;
 function sessionsKey(){return "yutori_grading_sessions_v023"}
-function setSaveStatus(mode){const el=document.getElementById("saveStatus");if(!el)return;el.className=`save-status ${mode}`;el.textContent=mode==="saving"?"自動保存：保存中…":"自動保存：保存済み"}
-function scheduleAutoSave(){setSaveStatus("saving");clearTimeout(autoSaveTimer);autoSaveTimer=setTimeout(saveGradingSessionNow,350)}
+function setSaveStatus(mode){const el=document.getElementById("saveStatus");if(!el)return;el.className=`save-status ${mode}`;el.textContent=mode==="error"?"自動保存：保存できませんでした":mode==="saving"?"自動保存：保存中…":"自動保存：保存済み"}
+function scheduleAutoSave(){
+  gradingSavePending=true;setSaveStatus("saving");clearTimeout(autoSaveTimer);
+  autoSaveTimer=setTimeout(()=>{
+    autoSaveTimer=null;
+    if(deferPersistenceWhileExclusive(savePendingGradingSession,"grading-autosave"))return;
+    try{savePendingGradingSession()}catch(error){console.warn("採点データを自動保存できませんでした。",error)}
+  },350);
+}
 function serializeSession(){
   const t=currentTest()||{};
   return {
@@ -6655,7 +6667,21 @@ function serializeSession(){
   };
 }
 function saveGradingSessionNow(){if(deferPersistenceWhileExclusive(saveGradingSessionNowUnlocked,"grading-autosave"))return;return saveGradingSessionNowUnlocked()}
-function saveGradingSessionNowUnlocked(){clearTimeout(autoSaveTimer);autoSaveTimer=null;if(!gradingState.sessionId)return;setSaveStatus("saving");const sessions=JSON.parse(localStorage.getItem(sessionsKey())||"[]");const data=serializeSession();gradingState.lastSavedAt=data.lastSavedAt;gradingState.gradeColumns=data.gradeColumns;localStorage.setItem(sessionsKey(),JSON.stringify([data,...sessions.filter(s=>s.id!==data.id)]));localStorage.setItem("yutori_grades_v021",JSON.stringify(gradingState.grades));setTimeout(()=>setSaveStatus("saved"),120)}
+function savePendingGradingSession(){if(gradingSavePending)saveGradingSessionNowUnlocked()}
+function saveGradingSessionNowUnlocked(){
+  clearTimeout(autoSaveTimer);autoSaveTimer=null;
+  if(!gradingState.sessionId){gradingSavePending=false;return}
+  // A failed write leaves the grading state dirty even without a live timer.
+  gradingSavePending=true;setSaveStatus("saving");
+  try{
+    const sessions=JSON.parse(localStorage.getItem(sessionsKey())||"[]"),data=serializeSession();
+    localStorage.setItem(sessionsKey(),JSON.stringify([data,...sessions.filter(s=>s.id!==data.id)]));
+    localStorage.setItem("yutori_grades_v021",JSON.stringify(gradingState.grades));
+    gradingState.lastSavedAt=data.lastSavedAt;gradingState.gradeColumns=data.gradeColumns;
+    gradingSavePending=false;
+    setTimeout(()=>{if(!gradingSavePending)setSaveStatus("saved")},120);
+  }catch(error){setSaveStatus("error");throw error}
+}
 async function persistAssessmentContextUpdates(updatesBySessionId){
   return runPersistenceOperation(()=>{
     const {AssessmentContextError,withContextUpdates}=YutoriAssessmentContext;
@@ -6664,7 +6690,7 @@ async function persistAssessmentContextUpdates(updatesBySessionId){
     if(!pending.size)return;
     // Commit only an already scheduled grading save, using its ordinary timestamp.
     // The metadata edit itself never serializes the active grading form.
-    if(autoSaveTimer!==null)saveGradingSessionNowUnlocked();
+    savePendingGradingSession();
     const key=sessionsKey(),sessions=JSON.parse(localStorage.getItem(key)||"[]"),updated=new Map();
     if(!Array.isArray(sessions))throw new AssessmentContextError([{code:"invalid-sessions",message:"保存された採点データの形式が正しくありません。"}]);
     const next=sessions.map(session=>{
@@ -6683,9 +6709,9 @@ async function persistAssessmentContextUpdates(updatesBySessionId){
 }
 function flushYutoriAutoSaves(){
   if(draftSaveTimer!==null)saveDraftNowUnlocked();
-  if(autoSaveTimer!==null)saveGradingSessionNowUnlocked();
+  savePendingGradingSession();
 }
-function cancelYutoriAutoSaves(){clearTimeout(draftSaveTimer);clearTimeout(autoSaveTimer);draftSaveTimer=null;autoSaveTimer=null}
+function cancelYutoriAutoSaves(){clearTimeout(draftSaveTimer);clearTimeout(autoSaveTimer);draftSaveTimer=null;autoSaveTimer=null;gradingSavePending=false}
 function changeGradeColumns(v){gradingState.gradeColumns=Number(v)||5;localStorage.setItem("yutori_grade_columns_v023",String(gradingState.gradeColumns));renderGradeGrid();scheduleAutoSave()}
 function completedQuestionCount(s){let count=0;for(let q=0;q<arrayOrEmpty(s.questions).length;q++){let total=0,done=0;arrayOrEmpty(s.classes).filter(c=>typeof c==="string").forEach(c=>recordArray(s.answers?.[c]).forEach(p=>{if(p.absent)return;total++;if(s.grades?.[`${c}::${p.no}::${q}`])done++}));if(total&&done===total)count++}return count}
 function formatSavedAt(ts){if(!ts)return"未保存";const d=new Date(ts);return`${d.getMonth()+1}月${d.getDate()}日 ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`}
@@ -6876,12 +6902,6 @@ async function resumeGradingSession(id){
     try{await restorePdfPagesFromIndexedDB(id)}catch(error){console.warn("答案画像の復元に失敗しました",error)}
   }else{revokePdfPageUrls()}
   const sidebarTestSelect=document.getElementById("gradingTestSet");
-  if(sidebarTestSelect&&!Array.from(sidebarTestSelect.options).some(option=>option.value===gradingState.selectedTestId)){
-    const option=document.createElement("option");
-    option.value=gradingState.selectedTestId;
-    option.textContent=testTileTitle(s,"保存済みテスト");
-    sidebarTestSelect.appendChild(option);
-  }
   if(sidebarTestSelect)sidebarTestSelect.value=gradingState.selectedTestId;
   document.querySelectorAll("#classChecks input[type='checkbox']").forEach(input=>{
     input.checked=gradingState.classes.includes(input.value);
