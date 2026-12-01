@@ -97,7 +97,7 @@ test("grading entry separates finished work while preserving scores, pupils, blo
   assert.equal(await active().locator(".resume-item").count(), 3);
   assert.equal(await finishedToggle(0).evaluate(summary => summary.parentElement.open), false);
   assert.match(await item("欠席あり").innerText(), /1組 02 合成児童/);
-  assert.doesNotMatch(await active().innerText(), /合成小学校|6年/);
+  assert.doesNotMatch((await active().locator(".resume-missing-names").allTextContents()).join("、"), /合成小学校|6年/);
   assert.match(await item("全員採点済み").innerText(), /未受験・答案なし 0名/);
   assert.equal(await item("答案なし").locator("img").count(), 0);
   assert.ok((await item("答案なし").innerText()).includes(hostile));
@@ -124,6 +124,24 @@ test("grading entry separates finished work while preserving scores, pupils, blo
   assert.equal(await item("答案なし").getByRole("button", { name: "個別のPDF読込", exact: true }).isVisible(), true);
   assert.deepEqual((await stored()).map(session => session.gradingLifecycle.state), ["active", "active", "active"]);
   assert.deepEqual(await snapshot(), baseline);
+});
+
+test("identically named tests and classes show distinct card and late group headings but short pupil names",async()=>{
+  const five={...absent,id:"five",classes:["f"],answers:{f:absent.answers.k}};
+  await seed(absent,five);
+  await page.evaluate(()=>{
+    localStorage.setItem(CLASS_PROFILES_KEY,JSON.stringify({k:{schoolName:"合成小学校",grade:"6",className:"1組"},
+      f:{schoolName:"合成小学校",grade:"5",className:"1組"}}));openGrading();
+  });
+  const cards=active().locator(".resume-item");
+  assert.deepEqual(await cards.locator(".resume-missing-names").allTextContents(),["1組 02 合成児童","1組 02 合成児童"]);
+  const headings=await cards.locator(".resume-classes").allTextContents();
+  await page.evaluate(()=>{const s=JSON.parse(localStorage.getItem(sessionsKey()))[0];s.classes=["k","f"];
+    s.answers.f=[{no:4,name:"候補甲"},{no:5,name:"候補乙"}];localStorage.setItem(sessionsKey(),JSON.stringify([s]));openLatePdfModal(s.id);});
+  const list=page.locator("#latePdfCandidates");
+  assert.deepEqual(await list.locator(".late-pdf-candidate").allTextContents(),["1組 02 合成児童","1組 04 候補甲","1組 05 候補乙"]);
+  assert.equal((await list.innerText()).match(/合成小学校/g)?.length,2);
+  assert.match(headings[0],/合成小学校\s+6年\s+1組/);assert.match(headings[1],/合成小学校\s+5年\s+1組/);
 });
 
 test("opening a finished result leaves it finished; invalid metadata is diagnosed without a move control", async () => {

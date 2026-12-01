@@ -106,6 +106,108 @@ for (const failure of ["broken.pdf", "preference quota"]) test(`first import wit
   assert.deepEqual(result,{book:null,active:"stored",grades:stored.grades,sessions:[stored],counts:[0,0]});
 });
 
+for(const failure of ["collection","mirror","rollback"])test(`failed import ${failure} keeps the prior work and backup references coherent after flush and reload`,async()=>{
+  await setupImport();await page.locator("#gradingTerm").selectOption("term1");
+  await page.locator("#pdfInput").setInputFiles(syntheticPdf("original.pdf"));
+  const before=await page.evaluate(async()=>{
+    await processPdf();gradingState.grades["6-1::1::0"]={mark:"partial",score:0.5};saveGradingSessionNow();
+    const url=Object.values(gradingState.pageImageUrls)[0];
+    return {session:JSON.parse(localStorage.getItem(sessionsKey()))[0],url,image:[...new Uint8Array(await (await fetch(url)).arrayBuffer())]};
+  });
+  await page.locator("#pdfInput").setInputFiles(syntheticPdf("candidate.pdf"));
+  const live=await page.evaluate(async({failure,url})=>{
+    const write=Storage.prototype.setItem;let published=false,failed=false;
+    Storage.prototype.setItem=function(k,v){
+      if((failure==="collection"&&k===sessionsKey())||(published&&k==="yutori_grades_v021")||
+        (failure==="rollback"&&published&&k===sessionsKey())){failed=true;throw new DOMException("fixture quota","QuotaExceededError");}
+      write.call(this,k,v);if(k===sessionsKey())published=true;
+    };
+    try{await processPdf();}finally{Storage.prototype.setItem=write;}
+    savePendingGradingSession();
+    return {failed,id:gradingState.sessionId,dirty:gradingSavePending,mirror:JSON.parse(localStorage.getItem("yutori_grades_v021")),
+      originalImage:await fetch(url).then(r=>r.ok,()=>false),summary:pdfSummary.textContent};
+  },{failure,url:before.url});
+  await page.reload();await page.evaluate(()=>yutoriAppInitialization);
+  const archived=await page.evaluate(async()=>{
+    const handle=await (await navigator.storage.getDirectory()).getFileHandle("checked.yutori",{create:true});
+    YutoriBackup.configure({pickSaveFile:async()=>handle});
+    if(!(await YutoriBackup.savePrimaryBackup()).ok)throw new Error("backup failed");
+    const records=[];
+    await YutoriBackupArchive.readArchiveStream(await handle.getFile(),{onRecord:r=>records.push(r)});
+    const sessions=JSON.parse(records.find(r=>r.key===sessionsKey()).value);
+    const assets=await Promise.all(records.filter(r=>["pdfFiles","pdfPages"].includes(r.store)).map(async r=>({
+      store:r.store,id:r.value.sessionId,bytes:[...new Uint8Array(await r.value.blob.arrayBuffer())]
+    })));
+    return {sessions,assets};
+  });
+  assert.ok(live.failed);assert.equal(live.id,before.session.id);assert.equal(live.dirty,false);assert.ok(live.originalImage);
+  assert.deepEqual(live.mirror,before.session.grades);assert.deepEqual(archived.sessions.find(s=>s.id===before.session.id),before.session);
+  assert.equal(archived.sessions.length,failure==="rollback"?2:1);
+  if(failure==="rollback")assert.match(live.summary,/保持|残/);
+  for(const s of archived.sessions){
+    const own=archived.assets.filter(a=>a.id===s.id);
+    assert.equal(own.length,2);
+    assert.deepEqual(own.find(a=>a.store==="pdfFiles").bytes,[...syntheticPdf("a.pdf").buffer]);
+    assert.deepEqual(own.find(a=>a.store==="pdfPages").bytes,before.image);
+  }
+  assert.equal(archived.assets.length,2*archived.sessions.length);
+});
+
+async function queueImport(){
+  await page.evaluate(()=>{window.importGate=runExclusiveOperation("backup",()=>new Promise(resolve=>window.releaseImport=resolve));});
+  await page.waitForFunction(()=>typeof releaseImport==="function");
+  await page.locator("#processPdfButton").click();
+}
+const drainImport=()=>page.evaluate(async()=>{releaseImport();await importGate;await runPersistenceOperation(()=>{});});
+test("queued import uses all clicked controls once despite subsequent form changes and duplicate submit",async()=>{
+  await setupImport({extraTests:[otherTest],extraRosters:{"6-2":[{no:1,name:"別児童"}]}});
+  await page.evaluate(()=>{document.querySelector('#classChecks input[value="6-2"]').checked=false;});
+  await page.locator("#gradingTerm").selectOption("term1");await page.locator("#pdfInput").setInputFiles(syntheticPdf("A.pdf"));
+  await queueImport();
+  const pending=await page.locator("#processPdfButton").isDisabled();
+  await page.locator("#gradingTestSet").selectOption("other-test");await page.locator("#gradingTerm").selectOption("term2");
+  await page.locator("#pdfInput").setInputFiles(syntheticPdf("B.pdf"));
+  await page.evaluate(()=>{
+    document.querySelectorAll("#classChecks input").forEach(el=>el.checked=el.value==="6-2");
+    const saved=JSON.parse(localStorage.getItem("yutori_saved_tests_v1"));saved[0].questions=["編集中の新しい問題"];
+    localStorage.setItem("yutori_saved_tests_v1",JSON.stringify(saved));processPdf();
+  });
+  await drainImport();
+  const sessions=await page.evaluate(()=>JSON.parse(localStorage.getItem(sessionsKey())||"[]"));
+  assert.deepEqual(sessions.map(s=>[s.selectedTestId,s.files[0].name,s.classes,Object.values(s.reporting.classes)[0].term]),
+    [["fixture","A.pdf",["6-1"],"term1"]]);assert.deepEqual(sessions[0].questions,["q"]);assert.ok(pending);
+});
+for(const removed of ["test","class"])test(`queued import rejects a captured ${removed} deleted before the writer opens`,async()=>{
+  await setupImport({extraTests:[otherTest]});
+  await page.locator("#gradingTerm").selectOption("term1");await page.locator("#pdfInput").setInputFiles(syntheticPdf("A.pdf"));
+  await queueImport();
+  await page.evaluate(removed=>{
+    if(removed==="class")localStorage.setItem("yutori_rosters","{}");
+    else{localStorage.setItem("yutori_saved_tests_v1",JSON.stringify([{id:"other-test",questions:["q"]}]));gradingTestSet.value="other-test";}
+  },removed);
+  await drainImport();assert.equal(await page.evaluate(()=>localStorage.getItem(sessionsKey())),null);
+});
+for(const timing of ["before submitting","during decode"])test(`other tab's explicit year ${timing} remains the default without relabeling a submitted PDF`,async()=>{
+  await setupImport();await page.evaluate(async()=>{gradingAcademicYear.value="R8";await gradingAcademicYearChanged();});
+  await page.reload();await page.evaluate(async()=>{await yutoriAppInitialization;openGrading();showNewGradingLoad();});
+  const other=await page.context().newPage();await other.goto(page.url());await other.evaluate(()=>yutoriAppInitialization);
+  await page.locator("#gradingTerm").selectOption("term1");await page.locator("#pdfInput").setInputFiles(syntheticPdf("year.pdf"));
+  if(timing==="during decode"){
+    await page.evaluate(()=>{
+      const original=renderPdfFile;renderPdfFile=async(...args)=>{const pages=await original(...args);
+        await new Promise(resolve=>window.finishDecode=resolve);return pages;};
+      window.pendingImport=processPdf();
+    });
+    await page.waitForFunction(()=>typeof finishDecode==="function");
+  }
+  await other.evaluate(async()=>{gradingAcademicYear.value="R31";await gradingAcademicYearChanged();});
+  if(timing==="before submitting")await page.evaluate(()=>processPdf());
+  else await page.evaluate(async()=>{finishDecode();await pendingImport;});
+  const result=await page.evaluate(()=>({year:JSON.parse(localStorage.getItem(sessionsKey()))[0].reporting.classes["6-1"].academicYear.label,
+    current:readAcademicYearPreferences().book.current.label,field:gradingAcademicYear.value}));
+  assert.deepEqual(result,{year:timing==="before submitting"?"R31":"R8",current:"R31",field:"R31"});
+});
+
 test("a dirty grading failure stops import before committing the untouched default",async()=>{
   await setupImport();await seed(stored);await page.evaluate(()=>resumeGradingSession("stored"));
   await page.locator("#gradingTerm").selectOption("term2");

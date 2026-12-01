@@ -63,7 +63,7 @@ async function snapshot(page) {
 test("real class edit, R8 import, completion, late answer, CSV and replacement restore agree", { timeout: 35000 }, async t => {
   const harness = await createYutoriBrowser();
   t.after(() => harness.close());
-  const width = Number(process.env.YUTORI_INTEGRATION_WIDTH || "1200");
+  const width = Number(process.env.YUTORI_INTEGRATION_WIDTH || "320");
   const page = await harness.freshPage({ pathname: "/", viewport: { width, height: 850 }, hasTouch: true, acceptDownloads: true });
   page.setDefaultTimeout(4000);
   const pageErrors = [], confirmations = [], alerts = [];
@@ -91,7 +91,7 @@ test("real class edit, R8 import, completion, late answer, CSV and replacement r
     await page.locator("#classModalSaveButton").click();
     await page.locator("#classModal").waitFor({ state: "hidden" });
   }
-  const openGradingEntry = () => page.locator('header [data-screen="gradingScreen"]').press("Enter");
+  const openGradingEntry = () => page.locator('header [data-screen="gradingScreen"]').tap();
   const reviewStudent = (key, no) => page.locator('.pdf-student-card[data-class="' + key + '"][data-no="' + no + '"]');
   const finish = async () => {
     await card(active).getByRole("button", { name: "採点を完了", exact: true }).click();

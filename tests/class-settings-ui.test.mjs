@@ -340,6 +340,10 @@ test("a malformed present profile stops real mixed-class assignment but an absen
   const absent = await importMarks(bytes, classes);
   assert.deepEqual(absent.pages.map(({ mark, status, className }) => [mark, status, className]),
     [[1, "assigned", "6-1"], [2, "assigned", "6-2"]]);
+  await seed({ "6-2": second }, { "6-1":[{...pupil,no:3}],"6-2":[pupil] });
+  const outside=await importMarks(bytes,classes);
+  assert.deepEqual(outside.pages.map(p=>p.status),["number-not-in-roster","assigned"]);
+  assert.match(outside.summary,/番号自動割り当て\s*1ページ.*要確認\s*1ページ/);
 });
 
 test("real marked PDFs resolve full-width class names, reject ambiguous groups, and only send new imports to review after renaming to 11組", async () => {
@@ -354,6 +358,9 @@ test("real marked PDFs resolve full-width class names, reject ambiguous groups, 
   assert.deepEqual(ambiguous.pages, [view(1, "class-unmatched", ""), view(2, "assigned", "6-2")]);
   const single = await importMarks(bytes, ["6-2"]);
   assert.deepEqual(single.pages, [view(1, "group-mismatch", "6-2", true), view(2, "duplicate-number", "6-2")]);
+  assert.match(single.summary,/番号自動割り当て\s*0ページ.*要確認\s*2ページ/);
+  assert.match(firstImport.summary,/番号自動割り当て\s*2ページ.*要確認\s*0ページ/);
+  assert.match(ambiguous.summary,/番号自動割り当て\s*1ページ.*要確認\s*1ページ/);
   await open();
   await nameInput().fill("11組");
   await save().click();

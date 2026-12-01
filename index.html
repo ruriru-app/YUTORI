@@ -2732,6 +2732,8 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
 /* v0.3.14：複数の後日受験答案と個人別採点 */
 .late-pdf-candidates{display:flex;flex-wrap:wrap;gap:6px;padding:9px;border:1px solid var(--line);border-radius:10px;background:#FFF9F0}
 .late-pdf-candidate{padding:4px 7px;border:1px solid #E7C18F;border-radius:999px;background:#fff;color:#7A5520;font-size:10px;font-weight:900}
+.late-pdf-group{width:100%;display:flex;flex-wrap:wrap;align-items:center;gap:5px;overflow-wrap:anywhere}
+.late-pdf-group strong{width:100%}
 .late-pdf-field>small{color:var(--muted);font-size:10px;font-weight:700;line-height:1.45}
 .pdf-student-choice-actions{display:flex;align-items:center;gap:6px}
 
@@ -3088,7 +3090,8 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
 @media(max-width:820px){
   body{overflow:auto}
   .app-shell{height:auto;min-height:100vh}
-  .app-header{height:auto;min-height:88px;grid-template-columns:1fr auto;gap:8px}
+  /* Scrollable mobile header must receive taps above the grading-head stacking context (80). */
+  .app-header{height:auto;min-height:88px;grid-template-columns:1fr auto;gap:8px;z-index:81}
   .app-header nav{grid-column:1/-1;grid-row:2;justify-self:stretch}
   .app-header nav button{flex:1}
   .header-tools{grid-column:2;grid-row:1}
@@ -5515,7 +5518,7 @@ const resultsExportCollidingImports=new WeakSet();
 const resultsExportStructuralCodes=new Set(["invalid-session","invalid-session-id","duplicate-session-id","invalid-classes","invalid-class-key","duplicate-class"]);
 const resultsExportUneditableCodes=new Set(["invalid-reporting","unsupported-reporting-version"]);
 let resultsExportReady=false,resultsExportLoading=false,resultsExportDownloading=false,resultsExportNotice=[],resultsContextEdit=null;
-let resultsExportPreviewTable=null;
+let resultsExportPreviewTable=null,resultsExportPreviewFilename="";
 
 function resultsEl(id){return document.getElementById(id)}
 function resultsText(tag,value,className){
@@ -5751,7 +5754,11 @@ function renderResultsExportOptions({matches,others}){
   resultsExportOptions(resultsEl("resultsExportGrade"),resultsExportGradeOptions(contexts.map(row=>row.grade)),scope.grade,"学年を選択");
   const years=resultsExportYears();
   if(scope.academicYear)scope.academicYear=years.find(year=>year.key===scope.academicYear.key)||scope.academicYear;
-  resultsExportOptions(resultsEl("resultsExportYear"),years.map(year=>[year.key,YutoriAcademicYears.formatYear(year)]),scope.academicYear?.key,"年度を選択");
+  const labels=years.map(year=>YutoriAcademicYears.formatYear(year)),seen=new Set(),collisions=new Set();
+  for(const label of labels){if(seen.has(label))collisions.add(label);seen.add(label)}
+  // Distinct keys have distinct entered names. A dropped suffix cannot collide
+  // with a formatted name: every formatted name contains 年度.
+  resultsExportOptions(resultsEl("resultsExportYear"),years.map((year,i)=>[year.key,collisions.has(labels[i])?year.label:labels[i]]),scope.academicYear?.key,"年度を選択");
   resultsExportOptions(resultsEl("resultsExportTerm"),YutoriAssessmentContext.TERMS.map(({value,label})=>[value,label]),filters.term,"すべての学期");
   resultsExportOptions(resultsEl("resultsExportClass"),scoped.map(row=>[row.classKey,row.contextRead.context.className]),filters.classKey,"すべてのクラス");
   resultsExportOptions(resultsEl("resultsExportSubject"),unique(scoped.map(row=>typeof row.session.subject==="string"?row.session.subject:"")),filters.subject,"すべての教科");
@@ -5816,6 +5823,7 @@ function buildResultsExportPreview(){
 }
 function renderResultsExportPreview(table){
   resultsExportPreviewTable=table;
+  resultsExportPreviewFilename=table?.columns.length&&!table.errors.length?YutoriResultsExport.resultsCsvFilename(resultsExportState.scope,gradeLabel,table):"";
   const host=resultsEl("resultsExportPreview");
   resultsEl("resultsExportPreviewSummary").textContent=resultsExportHasScope()?
     `${resultsExportScopeLabel()} — ${table?.rows.length||0}行・${table?.columns.length||0}テスト列`:"";
@@ -5975,7 +5983,7 @@ async function saveResultsContextEditor(){
 async function downloadResultsExportCsv(){
   const {scope,selectedKeys}=resultsExportState;
   if(!selectedKeys.size||!resultsExportHasScope()||!resultsExportReady||resultsExportDownloading||resultsExportLoading||resultsEl("resultsContextEditor").open)return;
-  const navigation=screenNavigationRevision,approved=resultsExportPreviewTable;
+  const navigation=screenNavigationRevision,approved=resultsExportPreviewTable,approvedFilename=resultsExportPreviewFilename;
   if(!approved?.columns.length||approved.errors.length)return;
   resultsExportDownloading=true;
   resultsExportNotice=[];
@@ -5990,11 +5998,14 @@ async function downloadResultsExportCsv(){
       }
       const table=buildResultsExportPreview();
       if(table.errors.length)return;
-      if(JSON.stringify(approved.headers)!==JSON.stringify(table.headers)||JSON.stringify(approved.rows)!==JSON.stringify(table.rows)){
+      const preferred=resultsExportYears().find(year=>year.key===scope.academicYear.key)||scope.academicYear;
+      const filename=YutoriResultsExport.resultsCsvFilename({...scope,academicYear:preferred},gradeLabel,table);
+      if(filename!==approvedFilename||JSON.stringify(approved.headers)!==JSON.stringify(table.headers)||JSON.stringify(approved.rows)!==JSON.stringify(table.rows)){
         resultsExportNotice=["保存内容が変わりました。新しいプレビューを確認し、もう一度「CSVを書き出す」を押してください。"];
+        if(filename!==approvedFilename)resultsExportNotice.push(`新しいファイル名：${filename}`);
         return;
       }
-      const text=YutoriResultsExport.encodeResultsCsv(table),filename=YutoriResultsExport.resultsCsvFilename(scope,gradeLabel,table);
+      const text=YutoriResultsExport.encodeResultsCsv(table);
       const url=URL.createObjectURL(new Blob([text],{type:"text/csv;charset=utf-8"}));
       const link=document.createElement("a");
       link.href=url;link.download=filename;document.body.append(link);
@@ -6028,7 +6039,8 @@ function showGradingEntry(){
 }
 function showPdfLoadSummary(pages){
   const status=document.getElementById("pdfSummary");if(!status)return;
-  const total=pages.length,autoAssigned=pages.filter(page=>page.detectedAttendanceNo!=null&&page.assignmentStatus!=="class-unmatched").length;
+  const assigned=new Set(assignedPdfPageIds());
+  const total=pages.length,autoAssigned=pages.filter(page=>page.assignmentStatus==="assigned"&&assigned.has(page.id)&&!pdfPageRecognition(page).warning).length;
   const reviewCount=total-autoAssigned;
   status.innerHTML=`<strong>読込完了：全${countHtml(total)}ページ</strong><span>番号自動割り当て ${countHtml(autoAssigned)}ページ</span><span>要確認 ${countHtml(reviewCount)}ページ</span>`;
   status.classList.add("complete");
@@ -6282,60 +6294,60 @@ async function renderPdfFile(file,fileIndex,sessionId,options={}){
 function normalizeFullWidthDigits(value){
   return String(value??"").replace(/[０-９]/g,character=>String.fromCharCode(character.charCodeAt(0)-65248));
 }
-function classGroupNumber(className){
-  const profiles=gradingState.classProfiles;
+function classGroupNumber(className,work){
+  const profiles=work.classProfiles;
   return YutoriClassIdentity.effectiveClassGroup(Object.hasOwn(profiles,className)?profiles[className]:undefined,className);
 }
-function resolvePageClass(page){
-  if(gradingState.classes.length===1){
-    const className=gradingState.classes[0],group=classGroupNumber(className);
+function resolvePageClass(page,work=gradingState){
+  if(work.classes.length===1){
+    const className=work.classes[0],group=classGroupNumber(className,work);
     return {className,groupMismatch:page.detectedGroup!=null&&group!=null&&page.detectedGroup!==group};
   }
   if(page.detectedGroup==null)return {className:"",groupMismatch:false};
-  const groups=gradingState.classes.map(className=>({className,group:classGroupNumber(className)}));
+  const groups=work.classes.map(className=>({className,group:classGroupNumber(className,work)}));
   if(groups.some(candidate=>candidate.group===null))return {className:"",groupMismatch:false};
   const matches=groups.filter(candidate=>candidate.group===page.detectedGroup);
   return {className:matches.length===1?matches[0].className:"",groupMismatch:false};
 }
-function assignPdfPagesToRoster(){
-  gradingState.answers={};
-  gradingState.classes.forEach(className=>{
-    gradingState.answers[className]=(gradingState.rosters[className]||[]).map(person=>({...person,pageId:"",absent:false}));
+function assignPdfPagesToRoster(work){
+  work.answers={};
+  work.classes.forEach(className=>{
+    work.answers[className]=(work.rosters[className]||[]).map(person=>({...person,pageId:"",absent:false}));
   });
-  gradingState.pdfPages.forEach(page=>{
+  work.pdfPages.forEach(page=>{
     page.assignmentStatus="unrecognized";
     page.assignmentClass="";
     page.manualAssignment=false;
     if(page.detectedAttendanceNo==null)return;
-    const resolved=resolvePageClass(page);
+    const resolved=resolvePageClass(page,work);
     if(!resolved.className){page.assignmentStatus="class-unmatched";return}
-    const person=(gradingState.answers[resolved.className]||[]).find(item=>Number(item.no)===Number(page.detectedAttendanceNo));
+    const person=(work.answers[resolved.className]||[]).find(item=>Number(item.no)===Number(page.detectedAttendanceNo));
     if(!person){page.assignmentStatus="number-not-in-roster";page.assignmentClass=resolved.className;return}
     if(person.pageId){page.assignmentStatus="duplicate-number";page.assignmentClass=resolved.className;return}
     person.pageId=page.id;
     page.assignmentClass=resolved.className;
     page.assignmentStatus=resolved.groupMismatch?"group-mismatch":"assigned";
   });
-  gradingState.ignoredPageIds=[];
-  refreshMappingIssues();
+  work.ignoredPageIds=[];
+  refreshMappingIssues(work);
 }
 function assignedPdfPageIds(){
   return gradingState.classes.flatMap(className=>(gradingState.answers[className]||[]).filter(person=>!person.absent&&person.pageId).map(person=>person.pageId));
 }
-function refreshMappingIssues(){
+function refreshMappingIssues(work=gradingState){
   const issues=[];
   const counts={};
-  gradingState.classes.forEach(className=>(gradingState.answers[className]||[]).forEach(person=>{
+  work.classes.forEach(className=>(work.answers[className]||[]).forEach(person=>{
     if(person.absent)return;
     if(!person.pageId)issues.push({kind:"答案未割り当て",className,no:person.no});
     else counts[person.pageId]=(counts[person.pageId]||0)+1;
   }));
   Object.entries(counts).filter(([,count])=>count>1).forEach(([pageId])=>issues.push({kind:"同じページの重複",pageId}));
   const assigned=new Set(Object.keys(counts));
-  const ignored=new Set(gradingState.ignoredPageIds||[]);
-  gradingState.pdfPages.filter(page=>assigned.has(page.id)&&pdfPageRecognition(page).warning).forEach(page=>issues.push({kind:"マーク読取の警告",pageId:page.id}));
-  gradingState.pdfPages.filter(page=>!assigned.has(page.id)&&!ignored.has(page.id)).forEach(page=>issues.push({kind:"未使用のPDFページ",pageId:page.id}));
-  gradingState.issues=issues;
+  const ignored=new Set(work.ignoredPageIds||[]);
+  work.pdfPages.filter(page=>assigned.has(page.id)&&pdfPageRecognition(page).warning).forEach(page=>issues.push({kind:"マーク読取の警告",pageId:page.id}));
+  work.pdfPages.filter(page=>!assigned.has(page.id)&&!ignored.has(page.id)).forEach(page=>issues.push({kind:"未使用のPDFページ",pageId:page.id}));
+  work.issues=issues;
   return issues;
 }
 function pdfPageRecognition(page){
@@ -6363,6 +6375,8 @@ function pdfPageRecognition(page){
 
 const ACADEMIC_YEAR_PREFS_KEY="yutori_academic_year_preferences_v1";
 let gradingYearRevision=0;
+let inheritedGradingYear=null;
+resultsEl("gradingAcademicYear").addEventListener("input",()=>{inheritedGradingYear=null});
 function readAcademicYearPreferences(){
   const raw=localStorage.getItem(ACADEMIC_YEAR_PREFS_KEY);
   if(raw===null)return YutoriAcademicYears.readBook(undefined);
@@ -6373,44 +6387,68 @@ function renderGradingYearChoices(book){
   const years=YutoriAcademicYears.listYears(book||YutoriAcademicYears.emptyBook(),[]);
   resultsEl("gradingAcademicYearChoices").replaceChildren(...years.map(year=>new Option(year.label,year.label)));
 }
-async function commitGradingAcademicYear(label,operation){
+function refreshInheritedGradingYear(initialize=false){
+  const input=resultsEl("gradingAcademicYear"),saved=readAcademicYearPreferences();
+  if(initialize||(inheritedGradingYear!==null&&input.value===inheritedGradingYear)){
+    inheritedGradingYear=(saved.book?.current||YutoriAcademicYears.defaultYear()).label;
+    input.value=inheritedGradingYear;
+  }
+  renderGradingYearChoices(saved.book);
+  return saved.book?.current?.label??null;
+}
+window.addEventListener("storage",event=>{
+  if(event.storageArea===localStorage&&(event.key===ACADEMIC_YEAR_PREFS_KEY||event.key===null))refreshInheritedGradingYear();
+});
+function writeGradingAcademicYear(label,fromImport=false,expectedCurrent){
   const year=YutoriAcademicYears.parseInput(label);
-  return runPersistenceOperation(()=>{
-    const saved=readAcademicYearPreferences();
-    if(saved.state==="invalid"){
-      let version;
-      try{version=JSON.parse(localStorage.getItem(ACADEMIC_YEAR_PREFS_KEY))?.version}catch{}
-      if(operation||version!==1)throw new Error("保存された年度設定を読み取れません。元の設定を保持しました。");
-      if(!confirm("保存された年度設定が壊れています。年度候補を設定し直しますか？"))throw new DOMException("年度設定を変更しませんでした。","AbortError");
-    }
-    if(saved.book?.current?.label===year.label)return year;
-    const book=YutoriAcademicYears.rememberYear(saved.book||YutoriAcademicYears.emptyBook(),year,{makeCurrent:true});
-    localStorage.setItem(ACADEMIC_YEAR_PREFS_KEY,JSON.stringify(book));
-    renderGradingYearChoices(book);
-    return year;
-  },"grading-academic-year",operation);
+  const saved=readAcademicYearPreferences();
+  if(saved.state==="invalid"){
+    let version;
+    try{version=JSON.parse(localStorage.getItem(ACADEMIC_YEAR_PREFS_KEY))?.version}catch{}
+    if(fromImport||version!==1)throw new Error("保存された年度設定を読み取れません。元の設定を保持しました。");
+    if(!confirm("保存された年度設定が壊れています。年度候補を設定し直しますか？"))throw new DOMException("年度設定を変更しませんでした。","AbortError");
+  }
+  const current=saved.book?.current?.label??null;
+  if(current===year.label||(fromImport&&current!==expectedCurrent))return year;
+  const book=YutoriAcademicYears.rememberYear(saved.book||YutoriAcademicYears.emptyBook(),year,{makeCurrent:true});
+  localStorage.setItem(ACADEMIC_YEAR_PREFS_KEY,JSON.stringify(book));
+  renderGradingYearChoices(book);
+  return year;
+}
+function commitGradingAcademicYear(label){
+  return runPersistenceOperation(()=>writeGradingAcademicYear(label),"grading-academic-year");
 }
 async function gradingAcademicYearChanged(){
   const input=resultsEl("gradingAcademicYear"),label=input.value,revision=++gradingYearRevision;
+  inheritedGradingYear=null;
   try{
     const year=await commitGradingAcademicYear(label);
-    if(revision===gradingYearRevision&&input.value===label)input.value=year.label;
+    if(revision===gradingYearRevision&&input.value===label){input.value=year.label;inheritedGradingYear=year.label;refreshInheritedGradingYear()}
   }catch(error){
     if(revision!==gradingYearRevision||input.value!==label)return;
     if(error.name!=="AbortError")alert(`年度を保存できませんでした。${error.message}`);
     // Keep a failed write's requested label: a subsequent import must retry
     // that year, never silently import under the last successfully saved one.
-    if(error.name==="AbortError")input.value=(readAcademicYearPreferences().book?.current||YutoriAcademicYears.defaultYear()).label;
+    if(error.name==="AbortError")refreshInheritedGradingYear(true);
   }
 }
+let pendingPdfImport=null;
 function processPdf(){
-  const label=resultsEl("gradingAcademicYear").value,term=resultsEl("gradingTerm").value;
-  return runPersistenceOperation(operation=>processPdfUnlocked(operation,label,term),"pdf-import");
+  if(pendingPdfImport)return pendingPdfImport;
+  const expectedCurrent=refreshInheritedGradingYear();
+  const request={test:readGradingImportTests().find(item=>item.id===gradingTestSet.value),classes:selectedClassNames(),files:[...pdfInput.files],
+    label:resultsEl("gradingAcademicYear").value,term:resultsEl("gradingTerm").value,expectedCurrent};
+  const button=resultsEl("processPdfButton");
+  button.disabled=true;
+  pendingPdfImport=runPersistenceOperation(operation=>processPdfUnlocked(operation,request),"pdf-import").finally(()=>{
+    pendingPdfImport=null;button.disabled=false;
+  });
+  // Restore rejects old queued work; inline button handlers do not await it.
+  pendingPdfImport.catch(()=>{});
+  return pendingPdfImport;
 }
-async function processPdfUnlocked(operation,label,term){
-  const test=readGradingImportTests().find(item=>item.id===gradingTestSet.value);
-  const classes=selectedClassNames(),files=[...pdfInput.files];
-  if(!test)return alert("対象テストを選択してください。");
+async function processPdfUnlocked(operation,{test,classes,files,label,term,expectedCurrent}){
+  if(!test||!readGradingImportTests().some(item=>item.id===test.id))return alert("対象テストを選択してください。");
   if(!test.questions.length)return alert("問題が登録されているテストを選択してください。");
   if(!classes.length)return alert("対象クラスを選択してください。");
   const yearInput=document.getElementById("gradingAcademicYear"),termInput=document.getElementById("gradingTerm");
@@ -6421,19 +6459,19 @@ async function processPdfUnlocked(operation,label,term){
     alert("学期を選択してください。");termInput.focus();return;
   }
   if(!files.length)return alert("答案PDFを選択してください。");
-  if(classes.some(className=>!(gradingState.rosters[className]||[]).length))return alert("名簿が登録されていないクラスが含まれています。設定から名簿を登録してください。");
+  ensureRosters();
+  if(classes.some(className=>!Object.hasOwn(gradingState.rosters,className)||!gradingState.rosters[className].length))return alert("名簿が登録されていないクラスが含まれています。設定から名簿を登録してください。");
   if(files.some(file=>file.type!=="application/pdf"&&!file.name.toLowerCase().endsWith(".pdf")))return alert("PDFファイルだけを選択してください。");
   let reporting;
   try{reporting=YutoriAssessmentContext.createReporting(classes,gradingState.classProfiles,{academicYear,term});}
   catch(error){alert(error.message);return}
   savePendingGradingSession();
   const loadButton=document.getElementById("processPdfButton");
-  loadButton.disabled=true;
   loadButton.textContent="PDFを読み込み中…";
   pdfSummary.classList.add("is-loading");
   pdfSummary.classList.remove("complete");
-  const sessionId=`session-${Date.now()}`,pdfPages=[],pageImageUrls={};
-  let loadSucceeded=false,activated=false;
+  const sessionId=`session-${Date.now()}-${crypto.getRandomValues(new Uint32Array(2)).join("-")}`,pdfPages=[],pageImageUrls={};
+  let loadSucceeded=false;
   try{
     // Decode into the candidate session's assets, not the active grading view.
     await savePdfFilesToIndexedDB(sessionId,files,operation);
@@ -6443,37 +6481,60 @@ async function processPdfUnlocked(operation,label,term){
     }
     if(!pdfPages.length)throw new Error("PDFに答案ページがありません。");
     savePendingGradingSession();
-    try{await commitGradingAcademicYear(label,operation)}
-    catch(error){throw new Error(`年度を保存できませんでした。${error.message}`)}
-
-    localStorage.setItem("yutori_grades_v021","{}");
-    revokePdfPageUrls();
-    Object.assign(gradingState,{testSets:[test],selectedTestId:test.id,classes,files,reporting,gradingLifecycle:undefined,
-      sessionId,status:"in-progress",grades:{},issues:[],workflowCompleted:{},currentWorkflowStep:1,q:0,questionScores:[],
+    const candidate={testSets:[test],selectedTestId:test.id,classes,files,reporting,gradingLifecycle:undefined,
+      sessionId,status:"in-progress",grades:{},issues:[],workflowCompleted:{1:true},currentWorkflowStep:1,q:0,questionScores:[],
       gradeColumns:Math.min(Number(gradingState.gradeColumns)||5,5),pdfPages,pageImageUrls,
-      ignoredPageIds:[],dragPageId:"",gradeHistory:[],gradingScope:"all",activeLateBatchId:""});
-    activated=true;
-    assignPdfPagesToRoster();
+      ignoredPageIds:[],dragPageId:"",gradeHistory:[],gradingScope:"all",activeLateBatchId:"",
+      rosters:gradingState.rosters,classProfiles:gradingState.classProfiles,selectedPen:gradingState.selectedPen};
+    assignPdfPagesToRoster(candidate);
+    persistImportedSession(candidate,test,label,expectedCurrent);
+    revokePdfPageUrls();
+    Object.assign(gradingState,candidate);
+    loadSucceeded=true;
+    if(yearInput.value===label){inheritedGradingYear=label;refreshInheritedGradingYear()}
     gradingEntryView.style.display="none";loadView.style.display="";reviewView.style.display="none";mainGradeView.style.display="none";
-    gradingState.workflowCompleted={...(gradingState.workflowCompleted||{}),1:true};
-    saveGradingSessionNow();
+    setSaveStatus("saved");
     renderWorkflowBars(1);
     showPdfLoadSummary(gradingState.pdfPages);
-    pdfInput.value="";
-    loadSucceeded=true;
+    if(files.length===pdfInput.files.length&&files.every((file,i)=>file===pdfInput.files[i]))pdfInput.value="";
     document.getElementById("openReviewButton")?.classList.add("show");
   }catch(error){
     console.error(error);
-    if(activated){gradingState.workflowCompleted={};revokePdfPageUrls()}
-    else Object.values(pageImageUrls).forEach(url=>URL.revokeObjectURL(url));
-    await deleteSessionAssetsFromIndexedDB(sessionId,operation);
-    pdfSummary.textContent="PDFを読み込めませんでした。";
-    alert(`PDFの読み込みに失敗しました。\n${error?.message||error}`);
+    if(!loadSucceeded)Object.values(pageImageUrls).forEach(url=>URL.revokeObjectURL(url));
+    // A failed rollback or unreadable collection is not proof that the new
+    // assets are disposable. A stored candidate must remain reopenable.
+    let disposable=false;
+    try{disposable=!JSON.parse(localStorage.getItem(sessionsKey())||"[]").some(s=>s?.id===sessionId)}catch{}
+    if(disposable)await deleteSessionAssetsFromIndexedDB(sessionId,operation);
+    pdfSummary.textContent=disposable?"PDFを読み込めませんでした。":"保存状態を確認してください。答案ファイルは保持しました。";
+    alert(`${pdfSummary.textContent}\n${error?.message||error}`);
   }finally{
     pdfSummary.classList.remove("is-loading");
-    loadButton.disabled=false;
     loadButton.textContent=loadSucceeded?"PDF読み込み完了":"PDFを読み込む";
   }
+}
+function persistImportedSession(candidate,test,label,expectedCurrent){
+  const key=sessionsKey(),mirror="yutori_grades_v021",previous=localStorage.getItem(key),previousGrades=localStorage.getItem(mirror);
+  const data=serializeSession(candidate,test),sessions=JSON.parse(previous||"[]");
+  if(!Array.isArray(sessions)||sessions.some(s=>s?.id===candidate.sessionId))throw new Error("採点データの保存状態を確認してください。");
+  const next=JSON.stringify([data,...sessions]);
+  localStorage.setItem(key,next);
+  let mirrorWritten=false;
+  try{
+    localStorage.setItem(mirror,JSON.stringify(candidate.grades));mirrorWritten=true;
+    // Still under the import writer; only initialize/update the default if no
+    // newer explicit selection won while the submitted PDF was being decoded.
+    try{writeGradingAcademicYear(label,true,expectedCurrent)}
+    catch(error){throw new Error(`年度を保存できませんでした。${error.message}`)}
+  }catch(error){
+    try{
+      if(mirrorWritten){if(previousGrades===null)localStorage.removeItem(mirror);else localStorage.setItem(mirror,previousGrades)}
+    }finally{
+      if(localStorage.getItem(key)===next){if(previous===null)localStorage.removeItem(key);else localStorage.setItem(key,previous)}
+    }
+    throw error;
+  }
+  candidate.lastSavedAt=data.lastSavedAt;candidate.gradeColumns=data.gradeColumns;
 }
 function renderIssues(){
   refreshMappingIssues();
@@ -7427,10 +7488,9 @@ function scheduleAutoSave(){
     try{savePendingGradingSession()}catch(error){console.warn("採点データを自動保存できませんでした。",error)}
   },350);
 }
-function serializeSession(){
-  const t=currentTest()||{};
+function serializeSession(work=gradingState,t=currentTest()||{}){
   return {
-    id:gradingState.sessionId||`session-${Date.now()}`,assignmentMode:"attendance-mark",selectedTestId:gradingState.selectedTestId,
+    id:work.sessionId||`session-${Date.now()}`,assignmentMode:"attendance-mark",selectedTestId:work.selectedTestId,
     testName:String(t.testName??""),grade:t.grade??"",subject:t.subject??"",unit:t.unit??"",
     titleVisibility:normalizeTitleVisibility(t.titleVisibility),displayTitle:String(t.displayTitle??testDisplayTitle(t)).trim(),
     paperSize:["a4","b5","a5"].includes(t.paperSize)?t.paperSize:"a4",orientation:t.orientation==="landscape"?"landscape":"portrait",
@@ -7439,15 +7499,15 @@ function serializeSession(){
     answerFormat:normalizeAnswerFormat(t),
     questionMode:t.questionMode==="separate"?"separate":"inline",
     questions:t.questions||[],modelAnswers:t.answers||[],
-    classes:[...gradingState.classes],files:gradingState.files.map(f=>({name:f.name,type:f.type,size:f.size,lastModified:f.lastModified})),
-    ...(gradingState.reporting===undefined?{}:{reporting:gradingState.reporting}),
-    ...(gradingState.gradingLifecycle===undefined?{}:{gradingLifecycle:gradingState.gradingLifecycle}),
-    pdfPages:gradingState.pdfPages||[],ignoredPageIds:gradingState.ignoredPageIds||[],issues:gradingState.issues,answers:gradingState.answers,
-    grades:gradingState.grades,q:gradingState.q,selectedPen:gradingState.selectedPen,questionScores:gradingState.questionScores||[],
-    gradeHistory:(gradingState.gradeHistory||[]).slice(-30),
+    classes:[...work.classes],files:work.files.map(f=>({name:f.name,type:f.type,size:f.size,lastModified:f.lastModified})),
+    ...(work.reporting===undefined?{}:{reporting:work.reporting}),
+    ...(work.gradingLifecycle===undefined?{}:{gradingLifecycle:work.gradingLifecycle}),
+    pdfPages:work.pdfPages||[],ignoredPageIds:work.ignoredPageIds||[],issues:work.issues,answers:work.answers,
+    grades:work.grades,q:work.q,selectedPen:work.selectedPen,questionScores:work.questionScores||[],
+    gradeHistory:(work.gradeHistory||[]).slice(-30),
     fullScore:Number(document.getElementById("fullScore")?.value||1),partialScore:Number(document.getElementById("partialScore")?.value||.5),
-    gradeColumns:Number(document.getElementById("gradeColumns")?.value||gradingState.gradeColumns||5),status:gradingState.status||"in-progress",
-    workflowCompleted:gradingState.workflowCompleted||{},currentWorkflowStep:gradingState.currentWorkflowStep||1,gradingScope:gradingState.gradingScope||"all",activeLateBatchId:gradingState.activeLateBatchId||"",lastSavedAt:Date.now()
+    gradeColumns:Number(document.getElementById("gradeColumns")?.value||work.gradeColumns||5),status:work.status||"in-progress",
+    workflowCompleted:work.workflowCompleted||{},currentWorkflowStep:work.currentWorkflowStep||1,gradingScope:work.gradingScope||"all",activeLateBatchId:work.activeLateBatchId||"",lastSavedAt:Date.now()
   };
 }
 function saveGradingSessionNow(){if(deferPersistenceWhileExclusive(saveGradingSessionNowUnlocked,"grading-autosave"))return;return saveGradingSessionNowUnlocked()}
@@ -7565,7 +7625,7 @@ async function moveGradingFromEntry(button,session,state,missingCount){
 }
 function resumeCardHtml(session,lifecycle){
   const completed=completedQuestionCount(session),total=session.questions.length,title=testTileTitle(session,"名称未設定");
-  const classes=session.classes.map(resumeClassLabel).join("・")||"クラス未設定";
+  const classes=session.classes.map(classFullDisplayName).join("・")||"クラス未設定";
   const missing=sessionMissingStudents(session);
   const missingNames=missing.map(person=>`${resumeClassLabel(person.className)} ${String(person.no).padStart(2,"0")} ${person.name}`).join("、");
   const missingHtml=`<div class="resume-missing-simple"><strong>未受験・答案なし ${countHtml(missing.length)}名</strong>${missingNames?`<span class="resume-missing-names" title="${escapeHtml(missingNames)}">${escapeHtml(missingNames)}</span>`:""}</div>`;
@@ -7603,7 +7663,14 @@ function openLatePdfModal(sessionId){
   latePdfContext={sessionId,candidates};
   const title=[session.subject,session.unit,session.testName].filter(Boolean).join(" ")||"名称未設定";
   document.getElementById("latePdfSessionTitle").textContent=`「${title}」へ後日受験した答案を追加します。`;
-  document.getElementById("latePdfCandidates").innerHTML=candidates.map(person=>`<span class="late-pdf-candidate">${escapeHtml(classFullDisplayName(person.className))} ${escapeHtml(String(person.no).padStart(2,"0"))} ${escapeHtml(person.name)}</span>`).join("");
+  const groups=new Map();
+  for(const person of candidates){
+    if(!groups.has(person.className))groups.set(person.className,[]);
+    groups.get(person.className).push(person);
+  }
+  document.getElementById("latePdfCandidates").innerHTML=[...groups].map(([key,people])=>
+    `<div class="late-pdf-group"><strong>${escapeHtml(classFullDisplayName(key))}</strong>`+
+    people.map(person=>`<span class="late-pdf-candidate">${escapeHtml(resumeClassLabel(key))} ${escapeHtml(String(person.no).padStart(2,"0"))} ${escapeHtml(person.name)}</span>`).join("")+"</div>").join("");
   document.getElementById("latePdfInput").value="";
   document.querySelector('input[name="lateGradingMode"][value="late-only"]').checked=true;
   const status=document.getElementById("latePdfStatus");status.className="late-pdf-status";status.textContent="読み込み後、「要確認のPDF」を該当する生徒のタイルへ割り当てます。";
@@ -8740,9 +8807,7 @@ window.addEventListener("load",registerYutoriServiceWorker);
 
 async function initializeYutoriApp(){
 await YutoriBackup.recoverBeforeAppStart();
- const yearPreferences=readAcademicYearPreferences();
- resultsEl("gradingAcademicYear").value=(yearPreferences.book?.current||YutoriAcademicYears.defaultYear()).label;
- renderGradingYearChoices(yearPreferences.book);
+ refreshInheritedGradingYear(true);
  document.getElementById("gradingTerm").append(...YutoriAssessmentContext.TERMS.map(({value,label})=>new Option(label,value)));
 outputLibraryState.shelvedIds=readOutputShelvedSessionIds();
 configureEditorWorkspace();

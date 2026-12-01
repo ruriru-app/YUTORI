@@ -235,6 +235,34 @@ test("CSV name follows real hidden selections, preferred year aliases and cancel
     [["1組","1","'=架空 太郎","7","7"],["2組","1","'=架空 太郎","7","対象外"]]);
 });
 
+test("an external change to only the filename needs a fresh click and keeps selected scores",async()=>{
+  await seed(a);await page.evaluate(()=>commitGradingAcademicYear("R8"));await openScope("東小","6","R8");
+  await choose(matches(),/１組/).check();
+  assert.match(await page.locator("#resultsExportPreviewSummary").innerText(),/R8年度/);
+  const other=await page.context().newPage();await other.goto(page.url());await other.evaluate(()=>yutoriAppInitialization);
+  await other.evaluate(()=>commitGradingAcademicYear("令和8年度"));
+  await csvButton().click();await page.evaluate(()=>runPersistenceOperation(()=>{}));
+  assert.match(await notices().innerText(),/もう一度/);assert.equal(downloads.length,0);
+  assert.match(await notices().innerText(),/東小_令和8年度_6年_１組_１学期_テスト結果\.csv/);
+  assert.ok(await choose(matches(),/１組/).isChecked());
+  assert.equal((await csv()).filename,"東小_令和8年度_6年_１組_１学期_テスト結果.csv");
+});
+
+test("distinct custom years with colliding formatted labels are individually selectable by name",async()=>{
+  const sessions=["特別","特別年度"].map((label,i)=>{
+    const context={...east,academicYear:{key:"custom:"+encodeURIComponent(label),label}};
+    return testSession("custom"+i,"特別テスト"+i,{one:context},{reporting:{version:2,classes:{one:context}}});
+  });
+  await seed(...sessions);await openResults();
+  await filters().getByLabel("学校",{exact:true}).selectOption("東小");await filters().getByLabel("学年",{exact:true}).selectOption("6");
+  const select=filters().getByLabel("年度",{exact:true}),options=await select.locator('option:not([value=""])').allTextContents();
+  assert.equal(new Set(options).size,2);
+  for(const [i,label] of ["特別","特別年度"].entries()){
+    await select.selectOption({label});assert.equal(await matches().getByRole("checkbox").count(),1);
+    assert.match(await matches().innerText(),new RegExp("特別テスト"+i));
+  }
+});
+
 test("year and affiliation recovery works before any scope exists and preserves each orphan’s data", async () => {
   const unset = testSession("unset", "年度未設定の記録", { one: { ...east, academicYear: null, term: null } });
   const incomplete = testSession("unknown", "所属未確定の記録", { missing: { ...east, schoolName: "", className: "" } });
