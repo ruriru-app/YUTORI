@@ -2774,8 +2774,12 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
 .resume-missing-simple strong{flex:0 0 auto;color:#7A5520;font-size:10px}
 .resume-missing-names{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .resume-item .resume-actions{margin-top:5px}
-.resume-item .resume-actions button{min-height:29px;padding:5px 9px;border-radius:8px;font-size:10px}
+.resume-item .resume-actions button{min-height:36px;padding:5px 9px;border-radius:8px;font-size:10px}
 .resume-item .resume-delete{top:6px;right:7px;width:24px;height:24px;min-width:24px;border-radius:7px;font-size:14px}
+.resume-finished,.resume-diagnostics{margin-top:12px;padding-top:8px;border-top:1px solid var(--line)}
+.resume-finished summary{min-height:40px;padding:8px 4px;color:var(--brown);font-weight:800;cursor:pointer}
+.resume-diagnostics h4{margin:0;color:var(--brown);font-size:13px}
+.resume-lifecycle-error,.resume-lifecycle-problem{margin:6px 0;color:#8A3129;font-size:12px;overflow-wrap:anywhere}
 
 /* v0.3.17：返却用PDF */
 .output-control-section{display:grid;gap:8px}
@@ -3809,7 +3813,16 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
       </div>
       <div class="entry-card">
         <h3 class="step-title" style="font-size:17px">採点を再開する</h3>
+        <p id="resumeLifecycleError" class="resume-lifecycle-error" role="alert" hidden></p>
         <div id="resumeList" class="resume-list"></div>
+        <details id="finishedGrading" class="resume-finished">
+          <summary id="finishedGradingSummary">終了済み（0件）</summary>
+          <div id="finishedGradingList" class="resume-list"></div>
+        </details>
+        <section id="gradingLifecycleDiagnostics" class="resume-diagnostics" hidden>
+          <h4>作業状態を確認できない採点</h4>
+          <div id="gradingLifecycleDiagnosticsList" class="resume-list"></div>
+        </section>
       </div>
     </div>
   </div>
@@ -4187,6 +4200,7 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
 <script src="assets/yutori-sheet-geometry.js"></script>
 <script src="assets/yutori-score-distribution.js"></script>
 <script src="assets/yutori-assessment-context.js"></script>
+<script src="assets/yutori-grading-lifecycle.js"></script>
 <script src="assets/yutori-results-export.js"></script>
 <script src="assets/yutori-backup-archive.js"></script>
 <script src="assets/yutori-backup-storage.js"></script>
@@ -5236,7 +5250,7 @@ window.addEventListener("afterprint",()=>{
 });
 
 
-const gradingState={rosters:{},classProfiles:{},testSets:[],selectedTestId:"",classes:[],files:[],issues:[],answers:{},grades:{},reporting:undefined,q:0,selectedPen:"ok",sessionId:"",status:"in-progress",lastSavedAt:0,gradeColumns:5,workflowCompleted:{},currentWorkflowStep:1,questionScores:[],resultsReturnState:null,pdfPages:[],ignoredPageIds:[],pageImageUrls:{},pageImageCache:{},answerPreview:null,dragPageId:"",gradeHistory:[],gradingScope:"all",activeLateBatchId:""};
+const gradingState={rosters:{},classProfiles:{},testSets:[],selectedTestId:"",classes:[],files:[],issues:[],answers:{},grades:{},reporting:undefined,gradingLifecycle:undefined,q:0,selectedPen:"ok",sessionId:"",status:"in-progress",lastSavedAt:0,gradeColumns:5,workflowCompleted:{},currentWorkflowStep:1,questionScores:[],resultsReturnState:null,pdfPages:[],ignoredPageIds:[],pageImageUrls:{},pageImageCache:{},answerPreview:null,dragPageId:"",gradeHistory:[],gradingScope:"all",activeLateBatchId:""};
 let pdfJsModulePromise=null;
 let answerCropRenderToken=0;
 let nameCropRenderToken=0;
@@ -5986,7 +6000,12 @@ function completeReviewStep(){
 }
 
 function openGrading(){ensureRosters();refreshGradeUi();showScreen("gradingScreen");showGradingEntry();renderWorkflowBars(gradingState.currentWorkflowStep||1)}
-function showGradingEntry(){gradingEntryView.style.display="";loadView.style.display="none";reviewView.style.display="none";mainGradeView.style.display="none";renderResumeList()}
+function showGradingEntry(){
+  gradingEntryView.style.display="";loadView.style.display="none";reviewView.style.display="none";mainGradeView.style.display="none";
+  document.getElementById("finishedGrading").open=false;
+  document.getElementById("resumeLifecycleError").hidden=true;
+  renderResumeList();
+}
 function showPdfLoadSummary(total,autoAssigned,reviewCount){
   const status=document.getElementById("pdfSummary");if(!status)return;
   status.innerHTML=`<strong>読込完了：全${countHtml(total)}ページ</strong><span>番号自動割り当て ${countHtml(autoAssigned)}ページ</span><span>要確認 ${countHtml(reviewCount)}ページ</span>`;
@@ -6359,7 +6378,7 @@ async function processPdfUnlocked(operation){
   pdfSummary.classList.add("is-loading");
   pdfSummary.classList.remove("complete");
   revokePdfPageUrls();
-  Object.assign(gradingState,{testSets:[test],selectedTestId:test.id,classes,files,reporting});
+  Object.assign(gradingState,{testSets:[test],selectedTestId:test.id,classes,files,reporting,gradingLifecycle:undefined});
   gradingState.sessionId=`session-${Date.now()}`;
   gradingState.status="in-progress";
   gradingState.grades={};
@@ -7310,6 +7329,7 @@ function serializeSession(){
     questions:t.questions||[],modelAnswers:t.answers||[],
     classes:[...gradingState.classes],files:gradingState.files.map(f=>({name:f.name,type:f.type,size:f.size,lastModified:f.lastModified})),
     ...(gradingState.reporting===undefined?{}:{reporting:gradingState.reporting}),
+    ...(gradingState.gradingLifecycle===undefined?{}:{gradingLifecycle:gradingState.gradingLifecycle}),
     pdfPages:gradingState.pdfPages||[],ignoredPageIds:gradingState.ignoredPageIds||[],issues:gradingState.issues,answers:gradingState.answers,
     grades:gradingState.grades,q:gradingState.q,selectedPen:gradingState.selectedPen,questionScores:gradingState.questionScores||[],
     gradeHistory:(gradingState.gradeHistory||[]).slice(-30),
@@ -7327,15 +7347,18 @@ function saveGradingSessionNowUnlocked(){
   gradingSavePending=true;setSaveStatus("saving");
   try{
     const sessions=JSON.parse(localStorage.getItem(sessionsKey())||"[]"),data=serializeSession();
-    // Once created, reporting belongs to explicit metadata edits, including edits in another tab.
-    const existing=sessions.find(session=>session.id===data.id);
+    // Explicit metadata belongs to the stored record, including edits in another tab.
+    const existing=sessions.find(session=>session?.id===data.id);
     if(existing){
-      if(Object.hasOwn(existing,"reporting"))data.reporting=existing.reporting;
-      else delete data.reporting;
+      for(const field of ["reporting","gradingLifecycle"]){
+        if(Object.hasOwn(existing,field))data[field]=existing[field];
+        else delete data[field];
+      }
     }
-    localStorage.setItem(sessionsKey(),JSON.stringify([data,...sessions.filter(s=>s.id!==data.id)]));
+    localStorage.setItem(sessionsKey(),JSON.stringify([data,...sessions.filter(s=>s?.id!==data.id)]));
     localStorage.setItem("yutori_grades_v021",JSON.stringify(gradingState.grades));
     gradingState.reporting=data.reporting;
+    gradingState.gradingLifecycle=data.gradingLifecycle;
     gradingState.lastSavedAt=data.lastSavedAt;gradingState.gradeColumns=data.gradeColumns;
     gradingSavePending=false;
     setTimeout(()=>{if(!gradingSavePending)setSaveStatus("saved")},120);
@@ -7377,19 +7400,88 @@ function formatSavedAt(ts){if(!ts)return"未保存";const d=new Date(ts);return`
 function sessionMissingStudents(session){
   return arrayOrEmpty(session.classes).filter(value=>typeof value==="string").flatMap(className=>recordArray(session.answers?.[className]).filter(person=>person.absent||!person.pageId).map(person=>({className,no:person.no,name:person.name,absent:Boolean(person.absent)})));
 }
+const pendingGradingLifecycle=new Map();
+function readGradingLifecycleTarget(sessionId){
+  const key=sessionsKey(),sessions=JSON.parse(localStorage.getItem(key)||"[]");
+  if(!Array.isArray(sessions))throw new Error("保存された採点データの形式が正しくありません。");
+  const indices=[];
+  sessions.forEach((session,index)=>{if(session?.id===sessionId)indices.push(index)});
+  if(!indices.length)throw new Error("変更対象の採点データがありません。");
+  if(indices.length!==1)throw new Error("同じ識別子の採点データが複数あります。");
+  return {key,sessions,index:indices[0]};
+}
+function setGradingLifecycle(sessionId,state){
+  const pending=pendingGradingLifecycle.get(sessionId);
+  if(pending&&pending.state===state)return pending.promise;
+  // runPersistenceOperation tracks only the running callback, never a request
+  // waiting behind backup/restore, whose idle checks must be able to finish.
+  const promise=runPersistenceOperation(()=>{
+    if(typeof sessionId!=="string"||!sessionId.trim())throw new Error("変更対象の採点データを確認してください。");
+    // Do not let an ordinary grading flush collapse a duplicate or recreate a missing target.
+    readGradingLifecycleTarget(sessionId);
+    savePendingGradingSession();
+    const {key,sessions,index}=readGradingLifecycleTarget(sessionId),source=sessions[index];
+    const next=YutoriGradingLifecycle.withLifecycle(source,state,Date.now());
+    if(next!==source){
+      sessions[index]=next;
+      localStorage.setItem(key,JSON.stringify(sessions));
+    }
+    if(gradingState.sessionId===sessionId)gradingState.gradingLifecycle=next.gradingLifecycle;
+  },"grading-lifecycle").finally(()=>{
+    if(pendingGradingLifecycle.get(sessionId)?.promise===promise)pendingGradingLifecycle.delete(sessionId);
+  });
+  pendingGradingLifecycle.set(sessionId,{state,promise});
+  return promise;
+}
+function resumeClassLabel(classKey){
+  const name=gradingState.classProfiles[classKey]?.className;
+  return typeof name==="string"&&name.trim()?name.trim():classKey;
+}
+async function moveGradingFromEntry(button,session,state,missingCount){
+  if(button.disabled)return;
+  if(state==="finished"&&!confirm(`採点を完了しますか？\n未受験・答案なし ${missingCount}名\n採点結果や答案はそのまま「終了済み」に移動します。`))return;
+  const errorBox=document.getElementById("resumeLifecycleError");
+  errorBox.hidden=true;
+  button.disabled=true;
+  try{
+    await setGradingLifecycle(session.id,state);
+    renderResumeList();
+  }catch(error){
+    errorBox.textContent=error?.name==="AbortError"?"データの復元により、採点の作業状態の変更は取り消されました。":`採点の作業状態を変更できませんでした。 ${error?.message||error}`;
+    errorBox.hidden=false;
+  }finally{button.disabled=false}
+}
+function resumeCardHtml(session,lifecycle){
+  const completed=completedQuestionCount(session),total=session.questions.length,title=testTileTitle(session,"名称未設定");
+  const classes=session.classes.map(resumeClassLabel).join("・")||"クラス未設定";
+  const missing=sessionMissingStudents(session);
+  const missingNames=missing.map(person=>`${resumeClassLabel(person.className)} ${String(person.no).padStart(2,"0")} ${person.name}`).join("、");
+  const missingHtml=`<div class="resume-missing-simple"><strong>未受験・答案なし ${countHtml(missing.length)}名</strong>${missingNames?`<span class="resume-missing-names" title="${escapeHtml(missingNames)}">${escapeHtml(missingNames)}</span>`:""}</div>`;
+  const invalid=lifecycle.state==="invalid",finished=lifecycle.state==="finished";
+  const remove=invalid?"":`<button class="resume-delete" type="button" title="削除" ${uiEvent("click",()=>openDeleteSessionModal(session.id,title))}>×</button>`;
+  const latePdf=!invalid&&!finished&&missing.length?`<button class="resume-late-button" type="button" ${uiEvent("click",()=>openLatePdfModal(session.id))}>個別のPDF読込</button>`:"";
+  const actions=invalid
+    ?lifecycle.problems.map(problem=>`<p class="resume-lifecycle-problem">${escapeHtml(problem.message)}</p>`).join("")
+    :`<div class="resume-actions">${latePdf}<button type="button" ${uiEvent("click",event=>moveGradingFromEntry(event.currentTarget,session,finished?"active":"finished",missing.length))}>${finished?"採点を再開するに戻す":"採点を完了"}</button><button class="primary" type="button" ${uiEvent("click",()=>resumeGradingSession(session.id))}>${finished?"採点データを開く":"採点を再開"}</button></div>`;
+  return `<div class="resume-item">${remove}<div class="resume-heading"><span class="resume-title">${escapeHtml(title)}</span><span class="resume-classes">${escapeHtml(classes)}</span></div><div class="resume-meta-row"><span>${finished?"採点状況":"採点途中"}：${countHtml(completed)} / ${countHtml(total)}問</span><span>最終保存：${formatSavedAt(session.lastSavedAt)}</span></div>${missingHtml}${actions}</div>`;
+}
 function renderResumeList(){
-  const box=document.getElementById("resumeList");if(!box)return;
-  const sessions=readSessionViews();
-  if(!sessions.length){box.innerHTML='<div class="empty-resume">保存された採点データはありません。</div>';return}
-  box.innerHTML=sessions.map(session=>{
-    const completed=completedQuestionCount(session),total=arrayOrEmpty(session.questions).length,title=testTileTitle(session,"名称未設定");
-    const classes=(session.classes||[]).map(className=>classFullDisplayName(className)).join("・")||"クラス未設定";
-    const missing=sessionMissingStudents(session);
-    const missingNames=missing.map(person=>`${classFullDisplayName(person.className)} ${String(person.no).padStart(2,"0")} ${person.name}`).join("、");
-    const missingHtml=`<div class="resume-missing-simple"><strong>未受験・答案なし ${countHtml(missing.length)}名</strong>${missingNames?`<span class="resume-missing-names" title="${escapeHtml(missingNames)}">${escapeHtml(missingNames)}</span>`:""}</div>`;
-    return `<div class="resume-item"><button class="resume-delete" type="button" title="削除" ${uiEvent("click",()=>openDeleteSessionModal(session.id,title))}>×</button><div class="resume-heading"><span class="resume-title">${escapeHtml(title)}</span><span class="resume-classes">${escapeHtml(classes)}</span></div><div class="resume-meta-row"><span>採点途中：${countHtml(completed)} / ${countHtml(total)}問</span><span>最終保存：${formatSavedAt(session.lastSavedAt)}</span></div>${missingHtml}<div class="resume-actions">${missing.length?`<button class="resume-late-button" type="button" ${uiEvent("click",()=>openLatePdfModal(session.id))}>個別のPDF読込</button>`:""}<button class="primary" ${uiEvent("click",()=>resumeGradingSession(session.id))}>採点を再開</button></div></div>`;
-  }).join("");
-  bindUiEvents(box);
+  const groups={active:[],finished:[],invalid:[]};
+  for(const session of readSessionViews()){
+    const lifecycle=YutoriGradingLifecycle.readLifecycle(session);
+    groups[lifecycle.state].push(resumeCardHtml(session,lifecycle));
+  }
+  document.getElementById("finishedGradingSummary").textContent=`終了済み（${groups.finished.length}件）`;
+  document.getElementById("gradingLifecycleDiagnostics").hidden=!groups.invalid.length;
+  for(const [id,cards,empty] of [
+    ["resumeList",groups.active,"進行中の採点データはありません。"],
+    ["finishedGradingList",groups.finished,"終了済みの採点データはありません。"],
+    ["gradingLifecycleDiagnosticsList",groups.invalid,""]
+  ]){
+    const box=document.getElementById(id);
+    box.innerHTML=cards.join("")||(empty?`<div class="empty-resume">${empty}</div>`:"");
+    bindUiEvents(box);
+  }
 }
 
 let latePdfContext={sessionId:"",candidates:[]};
@@ -7559,7 +7651,7 @@ async function resumeGradingSessionUnlocked(id){
   // Older grading sessions keep their original crop, even if the saved test was edited later.
   const answerFormat=normalizeAnswerFormat(s);
   const questionMode=s.questionMode==="separate"?"separate":"inline";
-  Object.assign(gradingState,{sessionId:s.id,selectedTestId:s.selectedTestId||"current",classes:s.classes||[],files:s.files||[],reporting:s.reporting,issues:s.issues||[],answers:s.answers||{},grades:s.grades||{},q:Number(s.q||0),selectedPen:s.selectedPen||"ok",gradeColumns:Number(s.gradeColumns||localStorage.getItem("yutori_grade_columns_v023")||5),status:s.status||"in-progress",workflowCompleted:s.workflowCompleted||{},currentWorkflowStep:s.currentWorkflowStep||1,questionScores:s.questionScores||[],lastSavedAt:s.lastSavedAt||0,pdfPages:s.pdfPages||[],ignoredPageIds:s.ignoredPageIds||[],answerPreview:null,dragPageId:"",gradeHistory:s.gradeHistory||[],gradingScope:s.gradingScope||"all",activeLateBatchId:s.activeLateBatchId||""});
+  Object.assign(gradingState,{sessionId:s.id,selectedTestId:s.selectedTestId||"current",classes:s.classes||[],files:s.files||[],reporting:s.reporting,gradingLifecycle:s.gradingLifecycle,issues:s.issues||[],answers:s.answers||{},grades:s.grades||{},q:Number(s.q||0),selectedPen:s.selectedPen||"ok",gradeColumns:Number(s.gradeColumns||localStorage.getItem("yutori_grade_columns_v023")||5),status:s.status||"in-progress",workflowCompleted:s.workflowCompleted||{},currentWorkflowStep:s.currentWorkflowStep||1,questionScores:s.questionScores||[],lastSavedAt:s.lastSavedAt||0,pdfPages:s.pdfPages||[],ignoredPageIds:s.ignoredPageIds||[],answerPreview:null,dragPageId:"",gradeHistory:s.gradeHistory||[],gradingScope:s.gradingScope||"all",activeLateBatchId:s.activeLateBatchId||""});
   gradingState.classes.forEach(className=>(gradingState.answers[className]||[]).forEach(person=>{
     if(!person.lateAdded||!person.pageId)return;
     person.lateConfirmed=true;person.lateGradeSelected=true;

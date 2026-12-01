@@ -20,6 +20,7 @@ const APP_SHELL=[
   "./assets/yutori-sheet-geometry.js",
   "./assets/yutori-score-distribution.js",
   "./assets/yutori-assessment-context.js",
+  "./assets/yutori-grading-lifecycle.js",
   "./assets/yutori-results-export.js",
   "./assets/yutori-backup-archive.js",
   "./assets/yutori-backup-storage.js",
