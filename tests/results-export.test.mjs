@@ -94,6 +94,29 @@ test("filters only the stored school, grade and year; possible legacy affiliatio
   assert.deepEqual(keys(api.filterCandidates(candidates, { schoolName: "東小", grade: "6" })), { matches: [], others: [], unassigned: [] });
 });
 
+test("invalid version-1 context retains independently known scope boundaries for repair only", async () => {
+  const api = await loadApi();
+  const malformed = (id, changes) => makeSession(id, { "6-1": { ...east, term: "invalid", ...changes } });
+  const sessions = [
+    malformed("foreign-school", { schoolName: "西小" }),
+    malformed("foreign-grade", { grade: "5", schoolName: 7, academicYear: "2026" }),
+    malformed("foreign-year", { academicYear: 2025, grade: null }),
+    malformed("compatible", {}),
+    malformed("unknown-year", { academicYear: "2025" }),
+    makeSession("future", { "6-1": east }, { reporting: { version: 2, classes: { "6-1": { ...west, academicYear: 2025 } } } }),
+  ];
+  const candidates = api.collectCandidates(sessions, { "6-1": east });
+  assert.ok(candidates.every(candidate => candidate.contextRead.state === "invalid" && candidate.problems.length > 0));
+  const classify = value => Object.fromEntries(Object.entries(api.filterCandidates(candidates, value)).map(([name, choices]) => [name, copy(choices.map(({ key }) => key))]));
+  assert.deepEqual(classify(scope), { matches: [], others: [], unassigned: ['["compatible","6-1"]', '["unknown-year","6-1"]', '["future","6-1"]'] });
+  assert.deepEqual(classify({ ...scope, schoolName: "西小" }), { matches: [], others: [], unassigned: ['["foreign-school","6-1"]', '["future","6-1"]'] });
+  assert.deepEqual(classify({ ...scope, grade: "5" }), { matches: [], others: [], unassigned: ['["foreign-grade","6-1"]', '["future","6-1"]'] });
+  assert.deepEqual(classify({ ...scope, academicYear: 2025 }), { matches: [], others: [], unassigned: ['["foreign-year","6-1"]', '["unknown-year","6-1"]', '["future","6-1"]'] });
+  const table = build(api, sessions, ['["compatible","6-1"]'], ["compatible"]);
+  assert.ok(table.errors.some(({ code }) => code === "invalid-term"));
+  assert.throws(() => api.encodeResultsCsv(table));
+});
+
 test("places completed points and distinct answer statuses in one ordered column per selected session", async () => {
   const api = await loadApi();
   const first = makeSession("first", { "6-10": context("6-10", { term: "term2" }), "6-1": east, "foreign": west }, {
@@ -208,6 +231,43 @@ test("rejects bad marks, contradictory absence and malformed raw points without 
     assert.ok(table.errors.some(error => error.code === code), code);
     assert.throws(() => api.encodeResultsCsv(table));
   }
+});
+
+test("rejects an extra grade-key tail for the real class without blocking a valid delimiter-containing sibling", async () => {
+  const api = await loadApi();
+  const source = makeSession("source", { "6-1": east, "north::6-2": context("6-2") }, {
+    answers: { "6-1": [pupil(1, "児童A", "page1")], "north::6-2": [pupil(1, "児童B", "page2")] },
+    grades: { "6-1::1::0::extra": mark("ok"), "north::6-2::1::0": mark("ok"), "north::6-2::1::1": mark("partial") },
+  });
+  const candidates = api.collectCandidates([source]);
+  assert.deepEqual(copy(candidates.map(({ classKey, problems }) => [classKey, problems.map(({ code }) => code)])), [
+    ["6-1", ["invalid-grade-key"]], ["north::6-2", []],
+  ]);
+  const broken = build(api, [source], ['["source","6-1"]'], ["source"]);
+  assert.ok(broken.errors.some(({ code }) => code === "invalid-grade-key"));
+  assert.throws(() => api.encodeResultsCsv(broken));
+  const intact = build(api, [source], ['["source","north::6-2"]'], ["source"]);
+  assert.deepEqual(copy(intact.errors), []);
+  assert.deepEqual(copy(intact.rows), [["6-2", 1, "児童B", 9.5]]);
+});
+
+test("uses the exact grade-key grammar for overlapping class names and reports malformed ambiguous tails", async () => {
+  const api = await loadApi();
+  const source = makeSession("source", { "6-1": east, "6-1::1": context("6-3"), unrelated: context("6-4") }, {
+    answers: { "6-1": [pupil(1, "親候補", "page1")], "6-1::1": [pupil(1, "子候補", "page2")], unrelated: [pupil(1, "無関係")] },
+    grades: { "6-1::1::1::0": mark("ok"), "6-1::1::1::1": mark("partial") },
+  });
+  const scoped = build(api, [source], ['["source","6-1"]', '["source","6-1::1"]'], ["source"]);
+  assert.deepEqual(copy(scoped.errors), []);
+  assert.deepEqual(copy(scoped.rows), [["6-1", 1, "親候補", "未採点"], ["6-3", 1, "子候補", 9.5]]);
+  const malformed = { ...source, grades: { ...source.grades, "6-1::1::0::extra": mark("ok") } };
+  const candidates = api.collectCandidates([malformed]);
+  assert.deepEqual(copy(candidates.map(({ classKey, problems }) => [classKey, problems.map(({ code }) => code)])), [
+    ["6-1", ["invalid-grade-key"]], ["6-1::1", ["invalid-grade-key"]], ["unrelated", []],
+  ]);
+  const intact = build(api, [malformed], ['["source","unrelated"]'], ["source"]);
+  assert.deepEqual(copy(intact.errors), []);
+  assert.deepEqual(copy(intact.rows), [["6-4", 1, "無関係", "答案なし"]]);
 });
 
 test("CSV round-trips Japanese, delimiters and leading formula text with finite numeric points", async () => {

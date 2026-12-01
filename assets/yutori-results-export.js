@@ -11,6 +11,7 @@
   const nonblank = value => typeof value === "string" && value.trim() !== "";
   const validClassKey = value => nonblank(value) && !forbiddenKeys.has(value);
   const validYear = value => Number.isInteger(value) && value >= 1000 && value <= 9999;
+  const validQuestionKey = value => /^(0|[1-9]\d*)$/.test(value);
   const validPoints = value => Number.isFinite(value) && value >= 0;
   const candidateKey = (sessionId, classKey) => JSON.stringify([sessionId, classKey]);
   const classLabel = ({ contextRead, classKey }) => contextRead.context.className || classKey;
@@ -23,6 +24,11 @@
   function attendanceNumber(raw) {
     const number = typeof raw === "string" && /^\d+$/.test(raw.trim()) ? Number(raw) : raw;
     return Number.isSafeInteger(number) && number > 0 ? number : null;
+  }
+
+  function storedV1Classes(session) {
+    const reporting = own(session, "reporting");
+    return own(reporting, "version") === 1 ? own(reporting, "classes") : undefined;
   }
 
   function inspectSession(session) {
@@ -53,13 +59,26 @@
     if (!isRecord(grades)) {
       add("invalid-grades", "保存された採点値の形式を確認してください。");
     } else {
-      for (const [key, grade] of Object.entries(grades)) {
-        // Work from the right: a class key can itself contain `::`.
-        const last = key.lastIndexOf("::"), previous = last < 2 ? -1 : key.lastIndexOf("::", last - 2);
-        // A single delimiter identifies a class but not a question.
-        const classKey = previous >= 0 ? key.slice(0, previous) : last >= 0 ? key.slice(0, last) : key;
+      const classes = own(session, "classes");
+      const declaredKeys = new Set(Array.isArray(classes) ? classes.filter(validClassKey) : []);
+      const addGrade = (classKey, entry) => {
         if (!gradesByClass.has(classKey)) gradesByClass.set(classKey, []);
-        gradesByClass.get(classKey).push(previous >= 0 ? { grade, rawNo: key.slice(previous + 2, last), rawQuestion: key.slice(last + 2) } : { grade });
+        gradesByClass.get(classKey).push(entry);
+      };
+      for (const [key, grade] of Object.entries(grades)) {
+        // An exact two-part grading suffix wins even if the declared class
+        // contains `::` and starts with another class key.
+        const last = key.lastIndexOf("::"), previous = last < 2 ? -1 : key.lastIndexOf("::", last - 2);
+        if (previous >= 0) {
+          const classKey = key.slice(0, previous), rawNo = key.slice(previous + 2, last), rawQuestion = key.slice(last + 2);
+          if (declaredKeys.has(classKey) && attendanceNumber(rawNo) !== null && validQuestionKey(rawQuestion)) {
+            addGrade(classKey, { grade, rawNo, rawQuestion });
+            continue;
+          }
+        }
+        // No exact owner: preserve the malformed evidence for every declared
+        // prefix that could own it, without creating an invented class bucket.
+        for (const classKey of declaredKeys) if (key === classKey || key.startsWith(`${classKey}::`)) addGrade(classKey, { grade });
       }
     }
     return { points, problems, gradesByClass };
@@ -101,7 +120,7 @@
     for (const { grade, rawNo, rawQuestion } of sessionData.gradesByClass.get(classKey) || []) {
       const no = attendanceNumber(rawNo), student = people.get(no), questionIndex = Number(rawQuestion);
       const detail = { ...(no === null ? {} : { attendanceNo: no }), ...(Number.isSafeInteger(questionIndex) ? { questionIndex } : {}) };
-      if (!student || rawNo !== String(student.person.no) || !/^(0|[1-9]\d*)$/.test(rawQuestion) ||
+      if (!student || rawNo !== String(student.person.no) || !validQuestionKey(rawQuestion) ||
           questionIndex >= (Array.isArray(session.questions) ? session.questions.length : 0)) {
         add("invalid-grade-key", "名簿または問題と照合できない採点値があります。", detail);
         continue;
@@ -127,10 +146,8 @@
       const data = inspectSession(session);
       // Recover identifiers for diagnostics only. A broken class list is not
       // permission to export based on inferred assignments.
-      const reporting = own(session, "reporting");
-      const reportedClasses = own(reporting, "version") === 1 ? own(reporting, "classes") : undefined;
       const recordKeys = value => isRecord(value) ? Object.keys(value) : [];
-      const inferred = validClasses ? [] : [...new Set([...recordKeys(reportedClasses), ...recordKeys(own(session, "answers"))])];
+      const inferred = validClasses ? [] : [...new Set([...recordKeys(storedV1Classes(session)), ...recordKeys(own(session, "answers"))])];
       const classKeys = validClasses ? Array.from(classes) : inferred.length ? inferred : [null];
       const classCounts = new Map();
       for (const key of classKeys) classCounts.set(key, (classCounts.get(key) || 0) + 1);
@@ -161,14 +178,18 @@
     const searchText = value => typeof value === "string" ? value.normalize("NFKC").trim().toLocaleLowerCase("ja") : "";
     const query = searchText(filters.query);
     for (const candidate of candidates) {
-      const { context, suggestion } = candidate.contextRead, { session, classKey } = candidate;
+      const { context, suggestion, state } = candidate.contextRead, { session, classKey } = candidate;
       // An incomplete context can be repaired here only when none of its known
       // boundaries puts it elsewhere. Never promote a profile suggestion to a match.
       if (!exactScope(context, filters)) {
-        const affiliation = context || suggestion;
-        if ((!nonblank(affiliation?.schoolName) || affiliation.schoolName === filters.schoolName) &&
-            (!nonblank(affiliation?.grade) || affiliation.grade === filters.grade) &&
-            (context?.academicYear == null || context.academicYear === filters.academicYear)) {
+        // readContext deliberately discards invalid snapshots. A recognized v1
+        // record can still exclude a repair candidate on each independently
+        // valid boundary; those fields never create a confirmed match.
+        const untrusted = state === "invalid" && validClassKey(classKey) ? own(storedV1Classes(session), classKey) : undefined;
+        const affiliation = context || suggestion || untrusted;
+        const school = own(affiliation, "schoolName"), grade = own(affiliation, "grade"), year = own(affiliation, "academicYear");
+        if ((!nonblank(school) || school === filters.schoolName) && (!nonblank(grade) || grade === filters.grade) &&
+            (!validYear(year) || year === filters.academicYear)) {
           groups.unassigned.push(candidate);
         }
         continue;
