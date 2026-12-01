@@ -179,6 +179,41 @@ test("legacy resume and ordinary autosave do not invent reporting from the curre
   assert.deepEqual(flags, { active: undefined, saved: [["legacy", false], ["stored", true]] });
 });
 
+for (const original of [stored, legacy]) test(`sequential tabs preserve a metadata edit on ${original.id} during a grading autosave`, async () => {
+  await seed(original);
+  await page.evaluate(id => resumeGradingSession(id), original.id);
+  const editor = await page.context().newPage();
+  editor.on("pageerror", error => pageErrors.push(error.message));
+  await editor.goto(page.url());
+  await editor.evaluate(() => yutoriAppInitialization);
+  const reporting = { version: 1, classes: { "6-1": changedContext } };
+  const read = () => editor.evaluate(() => JSON.parse(localStorage.getItem(sessionsKey()))[0]);
+  await editor.evaluate(({ id, changed }) => persistAssessmentContextUpdates({ [id]: { "6-1": changed } }),
+    { id: original.id, changed: changedContext });
+  assert.deepEqual((await read()).reporting, reporting);
+  const afterFailure = await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === sessionsKey()) throw new DOMException("Fixture quota", "QuotaExceededError");
+      return write.call(this, key, value);
+    };
+    gradingState.grades["6-1::1::0"] = { mark: "ng", score: 0 };
+    scheduleAutoSave();
+    try { savePendingGradingSession(); }
+    catch (error) { return { error: error.name, reporting: gradingState.reporting }; }
+    finally { Storage.prototype.setItem = write; }
+  });
+  assert.equal(afterFailure.error, "QuotaExceededError");
+  assert.deepEqual(afterFailure.reporting, original.reporting);
+  assert.deepEqual((await read()).grades, original.grades);
+  await page.evaluate(() => scheduleAutoSave());
+  await page.waitForFunction(() => !gradingSavePending);
+  const saved = await read();
+  assert.deepEqual(saved.grades, { "6-1::1::0": { mark: "ng", score: 0 } });
+  assert.deepEqual(saved.reporting, reporting);
+  assert.deepEqual(await page.evaluate(() => gradingState.reporting), reporting);
+});
+
 test("ordinary settings changes keep historic affiliation, while explicit class migration follows the new key and display name", async () => {
   await setupImport();
   await seed(stored, legacy);

@@ -3325,6 +3325,7 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
 .results-export-check{min-height:38px;display:flex;align-items:center;gap:8px;cursor:pointer}
 .results-export-check input[type=checkbox]{inline-size:18px;block-size:18px;width:18px;height:18px;min-width:18px;min-height:18px;flex:0 0 18px;margin:0;padding:0;accent-color:#8b5939}
 .results-export-check span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.results-export-check .results-export-import-label{white-space:normal;overflow-wrap:anywhere}
 .results-export-candidate-footer{display:flex;align-items:center;gap:7px;margin:0 0 3px 26px}
 .results-export-candidate-footer .results-export-candidate-meta{flex:1;min-width:0;margin:0;font-size:11px}
 .results-export-candidate-footer button{flex:none}
@@ -4172,6 +4173,7 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
       <label>学期<select id="resultsContextTerm" aria-label="学期" required></select></label>
     </fieldset>
     <div id="resultsContextAffiliations"></div>
+    <datalist id="resultsContextGrades"></datalist>
     <p id="resultsContextEditorStatus" role="status"></p>
     <p id="resultsContextEditorError" role="alert"></p>
     <div class="results-export-actions">
@@ -5484,9 +5486,11 @@ const resultsExportState={
 };
 const resultsExportRepairKeys=new Set();
 const resultsExportCandidateCounts=new WeakMap();
+const resultsExportCollidingImports=new WeakSet();
 const resultsExportStructuralCodes=new Set(["invalid-session","invalid-session-id","duplicate-session-id","invalid-classes","invalid-class-key","duplicate-class"]);
 const resultsExportUneditableCodes=new Set(["invalid-reporting","unsupported-reporting-version"]);
 let resultsExportReady=false,resultsExportLoading=false,resultsExportDownloading=false,resultsExportNotice=[],resultsContextEdit=null;
+let resultsExportPreviewTable=null;
 
 function resultsEl(id){return document.getElementById(id)}
 function resultsText(tag,value,className){
@@ -5522,7 +5526,20 @@ function resultsExportTitle(candidate){
 function resultsExportLabel(candidate){
   if(!candidate)return "選択した採点データ";
   const context=candidate.contextRead.context;
-  return `${resultsExportTitle(candidate)} — ${context?.className||candidate.classKey||"クラス不明"}`;
+  const id=resultsExportCollidingImports.has(candidate)?`［取込ID：${candidate.sessionId}］`:"";
+  return `${resultsExportTitle(candidate)} — ${context?.className||candidate.classKey||"クラス不明"}${id}`;
+}
+function identifyResultsExportRetakes(candidates){
+  const groups=new Map();
+  for(const candidate of candidates.filter(resultsExportHasIdentity)){
+    const context=candidate.contextRead.context;
+    const key=JSON.stringify([context?.schoolName,context?.grade,context?.academicYear,resultsExportTitle(candidate),context?.className||candidate.classKey]);
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(candidate);
+  }
+  for(const rows of groups.values()){
+    if(rows.some(row=>row.sessionId!==rows[0].sessionId))rows.forEach(row=>resultsExportCollidingImports.add(row));
+  }
 }
 function resultsExportTermLabel(value){
   return YutoriAssessmentContext.TERMS.find(term=>term.value===value)?.label||"学期未設定";
@@ -5583,6 +5600,7 @@ function resultsExportReplaceSnapshot(candidates,{checkChanges=false}={}){
       messages.push(`${label}：保存された区分が変わりました。`);
     }
   }
+  identifyResultsExportRetakes(candidates);
   resultsExportState.candidates=candidates;
   resultsExportReady=true;
   const activeIds=new Set([...selectedKeys].map(key=>current.get(key)?.sessionId));
@@ -5685,6 +5703,15 @@ function resultsExportOptions(select,entries,value,placeholder){
   select.replaceChildren(new Option(placeholder,""),...[...options].map(([value,label])=>new Option(label,value)));
   select.value=current;
 }
+function resultsExportGradeOptions(values){
+  const grades=[...new Set(values.filter(value=>typeof value==="string"&&value.trim()))];
+  const labels=new Map();
+  for(const grade of grades){const label=gradeLabel(grade);labels.set(label,(labels.get(label)||0)+1)}
+  return grades.map(grade=>{
+    const label=gradeLabel(grade);
+    return [grade,labels.get(label)>1?`${label}（登録値：${grade}）`:label];
+  }).sort((a,b)=>a[1].localeCompare(b[1],"ja",{numeric:true}));
+}
 function renderResultsExportOptions({matches,others}){
   const {scope,filters,candidates}=resultsExportState;
   const contexts=(resultsExportReady?candidates:[]).filter(resultsExportHasIdentity).map(row=>row.contextRead.context).filter(Boolean);
@@ -5692,7 +5719,7 @@ function renderResultsExportOptions({matches,others}){
     .map(value=>[String(value),label(value)]).sort((a,b)=>a[1].localeCompare(b[1],"ja",{numeric:true}));
   const scoped=[...matches,...others].filter(resultsExportHasIdentity);
   resultsExportOptions(resultsEl("resultsExportSchool"),unique(contexts.map(row=>row.schoolName)),scope.schoolName,"学校を選択");
-  resultsExportOptions(resultsEl("resultsExportGrade"),unique(contexts.map(row=>row.grade),gradeLabel),scope.grade,"学年を選択");
+  resultsExportOptions(resultsEl("resultsExportGrade"),resultsExportGradeOptions(contexts.map(row=>row.grade)),scope.grade,"学年を選択");
   resultsExportOptions(resultsEl("resultsExportYear"),unique(contexts.map(row=>row.academicYear),year=>`${year}年度`).reverse(),scope.academicYear,"年度を選択");
   resultsExportOptions(resultsEl("resultsExportTerm"),YutoriAssessmentContext.TERMS.map(({value,label})=>[value,label]),filters.term,"すべての学期");
   resultsExportOptions(resultsEl("resultsExportClass"),scoped.map(row=>[row.classKey,row.contextRead.context.className]),filters.classKey,"すべてのクラス");
@@ -5715,6 +5742,7 @@ function renderResultsExportCandidates(id,candidates,empty,repair=false){
       state==="legacy"&&suggestion?"現行設定に候補あり":""
     ].filter(Boolean).join("・"):resultsExportTermLabel(context.term);
     const copy=resultsText("span",`${resultsExportLabel(candidate)} ・ ${suffix}${candidate.problems.length?" ・ 要確認":""}`);
+    if(resultsExportCollidingImports.has(candidate))copy.className="results-export-import-label";
     copy.title=copy.textContent;
     check.checked=(repair?resultsExportRepairKeys:resultsExportState.selectedKeys).has(candidate.key);
     check.addEventListener("change",()=>{
@@ -5735,7 +5763,7 @@ function renderResultsExportCandidates(id,candidates,empty,repair=false){
   host.replaceChildren(contents);
   nextFocus?.focus({preventScroll:true});
 }
-function renderResultsExportSelected(){
+function renderResultsExportSelected(table){
   const {selectedKeys,columnOrder,candidates}=resultsExportState;
   const rows=resultsExportReady?candidates.filter(row=>selectedKeys.has(row.key))
     .sort((a,b)=>columnOrder.indexOf(a.sessionId)-columnOrder.indexOf(b.sessionId)):[];
@@ -5747,7 +5775,8 @@ function renderResultsExportSelected(){
     item.className="results-export-selected-row";actions.className="results-export-actions";
     if(resultsExportCanEdit(candidate))actions.append(resultsAction("区分を設定",()=>openResultsContextEditor([candidate.key]),`${label}：区分を設定`));
     actions.append(resultsAction("選択を解除",()=>setResultsExportSelected(candidate.key,false),`${label}：選択を解除`));
-    item.append(resultsText("span",label),actions);
+    const column=resultsExportCollidingImports.has(candidate)?table?.columns.findIndex(col=>col.sessionId===candidate.sessionId):-1;
+    item.append(resultsText("span",column>=0?`${label} ・ テスト列${column+1}`:label),actions);
     return item;
   }):[resultsText("li","採点データはまだ選択されていません。","results-export-empty")]));
 }
@@ -5756,6 +5785,7 @@ function buildResultsExportPreview(){
   return YutoriResultsExport.buildResultsTable({candidates,selectedKeys,scope,columnOrder,adapters:resultsExportAdapters});
 }
 function renderResultsExportPreview(table){
+  resultsExportPreviewTable=table;
   const host=resultsEl("resultsExportPreview");
   resultsEl("resultsExportPreviewSummary").textContent=resultsExportHasScope()?
     `${resultsExportScopeLabel()} — ${table?.rows.length||0}行・${table?.columns.length||0}テスト列`:"";
@@ -5820,7 +5850,7 @@ function renderResultsExport(){
   resultsEl("resultsExportRepairSummary").textContent=`年度未設定・所属未確定のデータ（${groups.repair.length}件）`;
   resultsEl("resultsExportEditRepair").disabled=busy||!resultsExportReady||!resultsExportRepairKeys.size;
   renderResultsExportBulkActions(groups);
-  renderResultsExportSelected();
+  renderResultsExportSelected(table);
   renderResultsExportPreview(table);
   renderResultsExportNotices(table?.errors||[]);
   resultsEl("resultsExportDownload").disabled=busy||!table?.columns.length||Boolean(table?.errors.length);
@@ -5840,6 +5870,9 @@ function openResultsContextEditor(keys){
   resultsEl("resultsContextYear").value=years.size===1?([...years][0]??""):"";
   const termOptions=[...YutoriAssessmentContext.TERMS.map(({value,label})=>[value,label]),["unknown","学期未設定"]];
   resultsExportOptions(resultsEl("resultsContextTerm"),termOptions,terms.size===1?([...terms][0]??"unknown"):"","学期を選択");
+  const grades=resultsExportGradeOptions([...readGradeSettings(),...resultsExportState.candidates.map(
+    ({contextRead})=>contextRead.context?.grade||contextRead.suggestion?.grade)]);
+  resultsEl("resultsContextGrades").replaceChildren(...grades.map(([value,label])=>new Option(label,value)));
   const entries=rows.map(candidate=>{
     const {context,suggestion}=candidate.contextRead,group=document.createElement("fieldset");
     group.append(resultsText("legend",resultsExportLabel(candidate)));
@@ -5849,6 +5882,7 @@ function openResultsContextEditor(keys){
     const fields=Object.fromEntries([["schoolName","学校名"],["grade","学年"],["className","クラス表示名"]].map(([key,caption])=>{
       const label=resultsText("label",caption),input=document.createElement("input");
       input.type="text";input.required=true;input.value=affiliation?.[key]??"";
+      if(key==="grade"){input.setAttribute("list","resultsContextGrades");input.placeholder="候補を選択、または入力"}
       label.append(input);group.append(label);
       return [key,input];
     }));
@@ -5907,7 +5941,8 @@ async function saveResultsContextEditor(){
 async function downloadResultsExportCsv(){
   const {scope,selectedKeys}=resultsExportState;
   if(!selectedKeys.size||!resultsExportHasScope()||!resultsExportReady||resultsExportDownloading||resultsExportLoading||resultsEl("resultsContextEditor").open)return;
-  const navigation=screenNavigationRevision;
+  const navigation=screenNavigationRevision,approved=resultsExportPreviewTable;
+  if(!approved?.columns.length||approved.errors.length)return;
   resultsExportDownloading=true;
   resultsExportNotice=[];
   renderResultsExport();
@@ -5921,6 +5956,10 @@ async function downloadResultsExportCsv(){
       }
       const table=buildResultsExportPreview();
       if(table.errors.length)return;
+      if(JSON.stringify(approved.headers)!==JSON.stringify(table.headers)||JSON.stringify(approved.rows)!==JSON.stringify(table.rows)){
+        resultsExportNotice=["保存内容が変わりました。新しいプレビューを確認し、もう一度「CSVを書き出す」を押してください。"];
+        return;
+      }
       const text=YutoriResultsExport.encodeResultsCsv(table),filename=YutoriResultsExport.resultsCsvFilename(scope,gradeLabel);
       const url=URL.createObjectURL(new Blob([text],{type:"text/csv;charset=utf-8"}));
       const link=document.createElement("a");
@@ -7261,8 +7300,8 @@ function serializeSession(){
   const t=currentTest()||{};
   return {
     id:gradingState.sessionId||`session-${Date.now()}`,assignmentMode:"attendance-mark",selectedTestId:gradingState.selectedTestId,
-    testName:String(t.testName??state.testName??""),grade:t.grade||state.grade||"",subject:t.subject||state.subject||"",unit:t.unit||state.unit||"",
-    titleVisibility:normalizeTitleVisibility(t.titleVisibility||state.titleVisibility),displayTitle:testDisplayTitle(t)||String(t.displayTitle||t.name||"").trim(),
+    testName:String(t.testName??""),grade:t.grade??"",subject:t.subject??"",unit:t.unit??"",
+    titleVisibility:normalizeTitleVisibility(t.titleVisibility),displayTitle:String(t.displayTitle??testDisplayTitle(t)).trim(),
     paperSize:["a4","b5","a5"].includes(t.paperSize)?t.paperSize:"a4",orientation:t.orientation==="landscape"?"landscape":"portrait",
     rows:Number(t.rows)||10,cols:Number(t.cols)||3,flow:t.flow==="row"?"row":"column",
     answerLine:["fourline","third","none"].includes(t.answerLine)?t.answerLine:"fourline",fourLineHeight:["auto","large","medium","compact"].includes(t.fourLineHeight)?t.fourLineHeight:"auto",
@@ -7288,8 +7327,15 @@ function saveGradingSessionNowUnlocked(){
   gradingSavePending=true;setSaveStatus("saving");
   try{
     const sessions=JSON.parse(localStorage.getItem(sessionsKey())||"[]"),data=serializeSession();
+    // Once created, reporting belongs to explicit metadata edits, including edits in another tab.
+    const existing=sessions.find(session=>session.id===data.id);
+    if(existing){
+      if(Object.hasOwn(existing,"reporting"))data.reporting=existing.reporting;
+      else delete data.reporting;
+    }
     localStorage.setItem(sessionsKey(),JSON.stringify([data,...sessions.filter(s=>s.id!==data.id)]));
     localStorage.setItem("yutori_grades_v021",JSON.stringify(gradingState.grades));
+    gradingState.reporting=data.reporting;
     gradingState.lastSavedAt=data.lastSavedAt;gradingState.gradeColumns=data.gradeColumns;
     gradingSavePending=false;
     setTimeout(()=>{if(!gradingSavePending)setSaveStatus("saved")},120);
@@ -7520,7 +7566,7 @@ async function resumeGradingSessionUnlocked(id){
     const page=gradingState.pdfPages.find(item=>item.id===person.pageId);
     if(page?.manualAssignment)page.lateValidationWarning=false;
   }));
-  gradingState.testSets=[{id:s.selectedTestId||"current",name:testTileTitle(s,"保存済みテスト"),displayTitle:testDisplayTitle(s)||String(s.displayTitle||"").trim(),testName:String(s.testName||""),grade:s.grade||"",subject:s.subject||"",unit:s.unit||"",titleVisibility:normalizeTitleVisibility(s.titleVisibility),paperSize,orientation,rows:Number(s.rows)||10,cols:Number(s.cols)||3,flow:s.flow==="row"?"row":"column",answerLine,fourLineHeight,answerFormat,questionMode,questions:s.questions||[],answers:s.modelAnswers||[]}];
+  gradingState.testSets=[{id:s.selectedTestId||"current",name:testTileTitle(s,"保存済みテスト"),displayTitle:String(s.displayTitle??testDisplayTitle(s)).trim(),testName:String(s.testName||""),grade:s.grade||"",subject:s.subject||"",unit:s.unit||"",titleVisibility:normalizeTitleVisibility(s.titleVisibility),paperSize,orientation,rows:Number(s.rows)||10,cols:Number(s.cols)||3,flow:s.flow==="row"?"row":"column",answerLine,fourLineHeight,answerFormat,questionMode,questions:s.questions||[],answers:s.modelAnswers||[]}];
   if(gradingState.pdfPages.length){
     try{await restorePdfPagesFromIndexedDB(id)}catch(error){console.warn("答案画像の復元に失敗しました",error)}
   }else{revokePdfPageUrls()}

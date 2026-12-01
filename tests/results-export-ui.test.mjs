@@ -437,6 +437,124 @@ test("restored markup remains literal in candidates, preview and errors; an inva
   assert.equal(downloads.length, 0);
 });
 
+test("step-four resume keeps empty historical title fields and subject filter independent of an unrelated editor", async () => {
+  const base = { grade: "", subject: "", unit: "", titleVisibility: {}, currentWorkflowStep: 4 };
+  const original = testSession("history", "元のテスト", { one: east }, base);
+  const blank = testSession("blank", "", { one: east }, base);
+  await seed(original, blank);
+  await page.evaluate(() => {
+    writeSavedTests([{ id: "unrelated", testName: "別原本", grade: "5", subject: "別教科", unit: "別単元", questions: ["別問"] }]);
+    openSavedTest("unrelated");
+  });
+  const labels = async () => {
+    await openScope();
+    await choose(matches(), /元のテスト/).check();
+    const result = {
+      header: await preview().getByRole("columnheader").last().innerText(),
+      candidates: await matches().locator("label").allTextContents(),
+      subjects: await filters().getByLabel("教科", { exact: true }).locator("option").allTextContents(),
+    };
+    await choose(matches(), /元のテスト/).uncheck();
+    return result;
+  };
+  const before = await labels();
+  assert.match(before.candidates.join(" "), /元のテスト/);
+  assert.doesNotMatch(before.subjects.join(" "), /別教科/);
+  for (const session of [original, blank]) {
+    assert.equal(await page.evaluate(id => resumeGradingSession(id), session.id), true);
+    assert.equal(await page.locator("#resultsScreen").isVisible(), true);
+  }
+  const after = await labels();
+  assert.equal(after.header, before.header);
+  assert.deepEqual(after.subjects, before.subjects);
+  assert.deepEqual(after.candidates.sort(), before.candidates.sort());
+  for (const session of await page.evaluate(() => JSON.parse(localStorage.getItem(sessionsKey())))) {
+    const expected = [original, blank].find(row => row.id === session.id);
+    for (const field of ["grade", "subject", "unit", "testName", "displayTitle"]) assert.equal(session[field], expected[field]);
+  }
+});
+
+test("an unseen pupil refreshes the selected preview; unrelated records and save time do not interrupt confirmation", async () => {
+  await seed(a, b);
+  await openScope();
+  await choose(matches(), /計算 A.*１組/).check();
+  assert.equal(await preview().getByRole("row").count(), 2);
+  const added = { ...a, answers: { ...a.answers, one: [...a.answers.one, { no: 2, name: "追加した児童", absent: true }] } };
+  await seed(added, b);
+  await csvButton().click();
+  await page.waitForFunction(() => !resultsExportDownloading);
+  assert.match(await notices().innerText(), /プレビュー/);
+  assert.equal(downloads.length, 0);
+  assert.equal(await preview().getByRole("row").count(), 3);
+  assert.match(await preview().innerText(), /追加した児童/);
+  await seed({ ...added, lastSavedAt: 2200 }, { ...b, testName: "未選択を変更" });
+  assert.match((await csv()).text, /"１組",2,"追加した児童","欠席"/);
+});
+
+test("changing only a selected CSV heading requires confirmation of the new heading", async () => {
+  await seed(a);
+  await openScope();
+  await choose(matches(), /計算 A.*１組/).check();
+  await seed({ ...a, testName: "修正した題名" });
+  await csvButton().click();
+  await page.waitForFunction(() => !resultsExportDownloading);
+  assert.match(await notices().innerText(), /プレビュー/);
+  assert.equal(downloads.length, 0);
+  assert.match(await preview().getByRole("columnheader").last().innerText(), /修正した題名/);
+  assert.match((await csv()).text, /修正した題名/);
+});
+
+test("same-title retakes retain distinct visible import IDs and map to the selected preview columns", async () => {
+  const ids = ["session-1796125123456", "session-1796125123457-<img src=x>"];
+  const original = testSession(ids[0], "再テスト", { one: east });
+  const retake = testSession(ids[1], "再テスト", { one: east },
+    { grades: { ...original.grades, "one::1::1": { mark: "ok", score: 6 } } });
+  await seed(original, retake);
+  await openScope();
+  const cards = matches().locator("li");
+  const labels = await cards.locator("label").allTextContents();
+  assert.notEqual(labels[0], labels[1]);
+  for (const id of ids) assert.ok(labels.some(label => label.includes(id)));
+  for (const id of [...ids].reverse()) await choose(matches(), new RegExp(id)).check();
+  const selectedRows = await selected().locator("li span").allTextContents();
+  assert.equal(await screen().locator('img[src="x"]').count(), 0, "restored import IDs stay literal");
+  assert.ok(selectedRows[0].includes(ids[1]) && selectedRows[0].includes("テスト列1"));
+  assert.ok(selectedRows[1].includes(ids[0]) && selectedRows[1].includes("テスト列2"));
+  assert.deepEqual((await preview().getByRole("cell").allTextContents()).slice(3), ["10", "7"]);
+  // The identifier belongs to the import, not its selection or storage order.
+  await seed(retake, original);
+  await openResults();
+  assert.deepEqual((await cards.locator("label").allTextContents()).sort(), labels.sort());
+});
+
+test("grade repair offers existing raw values, preserves custom entry and distinguishes colliding scope labels", async () => {
+  const duplicateLabel = testSession("historic", "表記違い", { one: { ...east, grade: "6年" } });
+  const orphan = testSession("orphan", "所属なし", { one: east });
+  delete orphan.reporting;
+  await seed(a, duplicateLabel, orphan);
+  await openResults();
+  const grades = filters().getByLabel("学年", { exact: true });
+  const options = await grades.locator("option").evaluateAll(nodes => nodes.filter(n => n.value).map(n => [n.value, n.label]));
+  assert.equal(new Set(options.map(([, label]) => label)).size, 2, "two distinct historical grade scopes need distinct labels");
+  await setScope("東小", "6年");
+  assert.equal(await matches().getByRole("checkbox").count(), 1);
+  assert.match(await matches().innerText(), /表記違い/);
+  await repairToggle().click();
+  await choose(repair(), /所属なし/).check();
+  await repair().getByRole("button", { name: "選択した区分を設定" }).click();
+  const grade = editor().getByLabel("学年", { exact: true });
+  assert.deepEqual((await grade.evaluate(field => Array.from(field.list?.options || [], o => o.value))).filter(v => ["6", "6年"].includes(v)).sort(), ["6", "6年"]);
+  await grade.fill("専攻科");
+  await editor().getByLabel("学校名", { exact: true }).fill("東小");
+  await editor().getByLabel("クラス表示名", { exact: true }).fill("１組");
+  await fillEditor();
+  await save().click();
+  await editor().waitFor({ state: "hidden" });
+  await setScope("東小", "専攻科");
+  assert.equal(await matches().getByRole("checkbox").count(), 1);
+  assert.match(await matches().innerText(), /所属なし/);
+});
+
 test("a failed pending grade blocks result export until it is durable, both at entry and download", async () => {
   await seed(a);
   await page.evaluate(async () => {
@@ -468,6 +586,12 @@ test("a failed pending grade blocks result export until it is durable, both at e
   await notices().getByText(/保存できません/).first().waitFor();
   assert.equal(downloads.length, 0);
   await page.evaluate(() => { fixtureRejectWrites = false; });
+  await csvButton().click();
+  await page.waitForFunction(() => !resultsExportDownloading);
+  assert.match(await notices().innerText(), /プレビュー/);
+  assert.equal(downloads.length, 0);
+  assert.match(await preview().innerText(), /\b10\b/);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem(sessionsKey()))[0].grades["one::1::1"].mark), "ok");
   assert.match((await csv()).text, /,10\r\n/);
 });
 
@@ -523,7 +647,9 @@ test("an older backup remains unassigned after full replacement until an affilia
 
 for (const width of [320, 1200]) test(`results workspace fits ${width}px with independently scrollable preview and usable checkboxes`, async () => {
   await page.setViewportSize({ width, height: 850 });
-  await seed(...Array.from({ length: 5 }, (_, i) => testSession(`sample-${i}`, `合成サンプル ${i + 1}`, { one: east, two: second })));
+  const samples = Array.from({ length: 5 }, (_, i) => testSession(`sample-${i}`, `合成サンプル ${i + 1}`, { one: east, two: second }));
+  const retakeIds = ["session-1796125123456", "session-1796125123457"];
+  await seed(...samples, ...retakeIds.map(id => testSession(id, "同名の再テスト", { one: east })));
   await openScope();
   const checkbox = choose(matches(), /合成サンプル 1.*１組/);
   await checkbox.locator("..").tap();
@@ -541,6 +667,20 @@ for (const width of [320, 1200]) test(`results workspace fits ${width}px with in
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
   assert.equal(await screen().evaluate(el => el.scrollWidth <= el.clientWidth), true);
   assert.equal(await preview().evaluate(el => el.scrollWidth > el.clientWidth), true);
+  const retake = choose(matches(), new RegExp(retakeIds[1]));
+  assert.equal(await retake.locator("..").locator("span").evaluate(el =>
+    el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight), true, "the distinguishing ID is not clipped");
+  const finalFixScreenshots = process.env.YUTORI_FINAL_FIX_SCREENSHOTS;
+  if (finalFixScreenshots) {
+    for (const [section, target] of [["retakes", retake], ["selected", selected().locator("li").last()], ["preview", preview()]]) {
+      await target.evaluate(el => el.scrollIntoView({ block: "center" }));
+      if (section === "preview") await target.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+      await page.screenshot({ path: path.join(finalFixScreenshots, `final-fix-${section}-${width}.png`) });
+    }
+    await retake.locator("xpath=../..").getByRole("button").click();
+    await page.screenshot({ path: path.join(finalFixScreenshots, `final-fix-grade-${width}.png`) });
+    await cancel().click();
+  }
   const screenshotRoot = process.env.YUTORI_RESULTS_SCREENSHOTS;
   if (screenshotRoot) {
     await page.screenshot({ path: path.join(screenshotRoot, `results-export-${width}.png`), fullPage: true });
