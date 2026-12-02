@@ -6,20 +6,30 @@
 .grading-entry-menu button:disabled { opacity:.6; cursor:wait }
 .workspace-shell.grading-mode:has(#loadView:not([style*="none"]),#gradingEntryView:not([style*="none"])) .workspace-scroll { touch-action:pan-y }
 #loadView,#gradingEntryView { max-width:100%; min-width:0; height:100%; min-height:0; overflow:auto; touch-action:pan-y }
+.grading-import-form { container-type:inline-size }
 .grading-import-form .special-sidebar-section { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 16px; background:#fff }
-.grading-import-form .special-sidebar-section > :not(label),.grading-import-form .special-sidebar-section > label:first-of-type,.grading-import-form .pdf-file-field { grid-column:1/-1 }
+.grading-import-form .special-sidebar-section > :not(.grading-field),.grading-import-form .wide { grid-column:1/-1 }
+.grading-import-form .grading-field { display:grid; grid-template-columns:5.5rem minmax(0,1fr); align-items:center; gap:6px 8px; min-width:0 }
+.grading-import-form .special-field-label { align-self:start; padding-top:11px }
+.grading-import-form .selected-class-summary { grid-column:2; margin:0 }
+.grading-import-form .pdf-file-field { grid-template-columns:5.5rem minmax(0,1fr) auto }
+.grading-import-form .sidebar-load-button { width:auto; min-width:0; min-height:42px; white-space:normal; overflow-wrap:anywhere }
 .grading-import-form input,.grading-import-form select,.grading-import-form details { min-width:0; max-width:100% }
 .grading-import-form .class-picker { position:static }
 .grading-import-form .sidebar-class-checks { position:static; max-height:200px; width:auto }
 .grading-catalog-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; flex:1; min-height:0 }
 #gradingEntryView { display:flex; flex-direction:column; gap:12px; overflow:hidden }
 #gradingCatalogFilters,#gradingCatalogResults { padding:16px; border:1px solid var(--line); border-radius:14px; background:#fff; min-width:0; min-height:0 }
-#gradingCatalogFilters { overflow:auto }
+#gradingCatalogFilters { overflow:auto; container-type:inline-size }
 #gradingCatalogFilters h3,#gradingCatalogResults h3 { margin:0; color:var(--brown); font-size:17px }
 #gradingFilterForm { margin-top:12px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:12px }
-#gradingFilterForm label { display:grid; gap:4px; min-width:0; font-size:12px; font-weight:800; color:var(--brown) }
+#gradingFilterForm label { display:grid; grid-template-columns:max-content minmax(0,1fr); align-items:center; gap:6px; min-width:0; font-size:12px; font-weight:800; color:var(--brown) }
 #gradingFilterForm select,#gradingFilterForm input { width:100%; min-width:0; height:40px }
 #gradingFilterForm .wide { grid-column:1/-1 }
+@container (max-width:350px){
+  #gradingFilterForm { grid-template-columns:minmax(0,1fr) }
+  #gradingFilterForm label { grid-template-columns:5rem minmax(0,1fr) }
+}
 #gradingCatalogResults { display:flex; flex-direction:column; gap:10px }
 .grading-results-head { display:flex; justify-content:space-between; align-items:center; gap:6px }
 #gradingResultsCount { font-weight:800; white-space:nowrap; color:var(--brown); background:var(--mint); border-radius:12px; padding:3px 9px }
@@ -43,7 +53,16 @@
   #gradingCatalogScroll { flex:auto; max-height:60vh; max-height:60dvh }
   #gradingCatalogFilters,#gradingCatalogResults { padding:12px }
 }
-@media(max-width:410px){
+@container (max-width:32rem){
   .grading-import-form .special-sidebar-section { grid-template-columns:minmax(0,1fr) }
+  .grading-import-form .grading-field { grid-template-columns:3.5rem minmax(0,1fr); column-gap:5px }
+  .grading-import-form .grading-field > select { padding-inline:6px }
+}
+@container (max-width:22rem){
+  .grading-import-form .pdf-file-field { grid-template-columns:2.25rem minmax(0,1fr) 4rem }
+  .grading-import-form .sidebar-load-button { padding:5px; font-size:12px }
+  .grading-import-form input[type=file]::file-selector-button { margin-right:3px; padding-inline:4px }
+}
+@media(max-width:410px){
   .grading-entry-menu > div { margin-bottom:9px }
 }

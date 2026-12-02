@@ -315,5 +315,5 @@ test("real class edit, R8 import, completion, late answer, CSV and replacement r
   assert.equal(await page.evaluate(() => window.f1X), undefined);
   assert.deepEqual(alerts, []);
   assert.deepEqual(pageErrors, []);
-  assert.equal(restored.version, "v0.3.56");
+  assert.equal(restored.version, "v0.3.57");
 });

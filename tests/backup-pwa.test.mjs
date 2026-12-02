@@ -14,7 +14,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 
 // A dedicated browser/context allows the real worker; the ordinary helper still blocks it.
 // Missing precache assets must fail before an online application visit can warm the cache.
-test("APP_SHELL v0.3.56 precaches geometry, backup and result-export dependencies and boots offline", { timeout: 20000 }, async t => {
+test("APP_SHELL v0.3.57 precaches geometry, backup and result-export dependencies and boots offline", { timeout: 20000 }, async t => {
   const harness = await createYutoriBrowser();
   let browser;
   const abort = () => { browser?.close().catch(() => {}); };
@@ -35,7 +35,7 @@ test("APP_SHELL v0.3.56 precaches geometry, backup and result-export dependencie
       const cache = await caches.open(names.find(name => name.startsWith("yutori-v")));
       return { names, paths: (await cache.keys()).map(request => new URL(request.url).pathname) };
     });
-    assert.deepEqual(installed.names, ["yutori-v0.3.56"]);
+    assert.deepEqual(installed.names, ["yutori-v0.3.57"]);
     const dependencies = ["/assets/yutori-sheet-geometry.js", "/assets/yutori-backup-archive.js", "/assets/yutori-backup-storage.js", "/assets/yutori-backup.js", "/assets/yutori-score-distribution.js"];
     const geometryAssets = ["/assets/test-mark-name-header.svg", "/assets/fonts/ruriru/RuRiRuFontv2.ttf", "/assets/pdfjs/pdf.min.js", "/assets/pdfjs/pdf.worker.min.js"];
     const exportAssets = ["/assets/yutori-academic-years.js", "/assets/yutori-assessment-context.js", "/assets/yutori-results-export.js", "/assets/yutori-grading-lifecycle.js", "/assets/yutori-class-identity.js", "/assets/yutori-grading-catalog.js", "/assets/yutori-grading-entry.css"];
@@ -54,9 +54,16 @@ test("APP_SHELL v0.3.56 precaches geometry, backup and result-export dependencie
     }
     await page.goto(`${harness.origin}/`, { waitUntil: "domcontentloaded" });
     await page.evaluate(() => globalThis.yutoriAppInitialization);
-    assert.equal(await page.title(), "YUTORI v0.3.56");
+    assert.equal(await page.title(), "YUTORI v0.3.57");
     await page.locator('header [data-screen="gradingScreen"]').click();
     assert.ok(await page.locator("#loadView #pdfInput").isVisible());
+    const term=page.getByRole("combobox",{name:"学期設定",exact:true});
+    await term.selectOption("term3");await page.evaluate(()=>runPersistenceOperation(()=>{}));
+    await page.reload();await page.evaluate(()=>yutoriAppInitialization);
+    await page.locator('header [data-screen="gradingScreen"]').click();
+    assert.equal(await term.inputValue(),"term3");
+    const file=await page.locator("#pdfInput").boundingBox(),read=await page.locator("#processPdfButton").boundingBox();
+    assert.ok(read.x>=file.x+file.width-1&&read.y<file.y+file.height&&file.y<read.y+read.height);
     for(const name of ["採点を再開する","終了した採点を確認する"]){
       await page.getByRole("button",{name,exact:true}).click();
       await page.getByLabel("テスト名検索").fill("合成");
@@ -215,9 +222,9 @@ test("APP_SHELL failed upgrade preserves old active shell and retry activates re
     fixture.missing = false;
     await registerAndWaitForWorker(fixture.page, { timeoutMs: 5000, update: true });
     const restored = await fixture.page.evaluate(async () => ({ names: await caches.keys(),
-      newAsset: !!(await (await caches.open("yutori-v0.3.56")).match("/assets/yutori-backup-storage.js")),
-      geometry: !!(await (await caches.open("yutori-v0.3.56")).match("/assets/yutori-sheet-geometry.js")) }));
-    assert.deepEqual(restored, { names: ["yutori-v0.3.56"], newAsset: true, geometry: true });
+      newAsset: !!(await (await caches.open("yutori-v0.3.57")).match("/assets/yutori-backup-storage.js")),
+      geometry: !!(await (await caches.open("yutori-v0.3.57")).match("/assets/yutori-sheet-geometry.js")) }));
+    assert.deepEqual(restored, { names: ["yutori-v0.3.57"], newAsset: true, geometry: true });
   } finally { t.signal.removeEventListener("abort", abort); await fixture.close(); }
 });
 

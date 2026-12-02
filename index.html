@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="YUTORI">
-<title>YUTORI v0.3.56</title>
+<title>YUTORI v0.3.57</title>
 <link rel="icon" type="image/svg+xml" href="assets/yutori-symbol.svg">
 <link rel="apple-touch-icon" href="assets/yutori-192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -3374,10 +3374,10 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
 <body inert>
 <div class="app-shell">
 <header class="app-header no-print">
-  <div class="brand" aria-label="YUTORI v0.3.56">
+  <div class="brand" aria-label="YUTORI v0.3.57">
     <div class="brand-copy">
       <img class="brand-logo-image" src="assets/yutori-logo.svg" alt="YUTORI つくる・つける・つなげる">
-      <span class="brand-version">v0.3.56</span>
+      <span class="brand-version">v0.3.57</span>
     </div>
   </div>
   <nav aria-label="主要メニュー">
@@ -3803,14 +3803,14 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
       <section id="gradingCatalogFilters" aria-labelledby="gradingFiltersTitle">
         <h3 id="gradingFiltersTitle">絞り込み</h3>
         <form id="gradingFilterForm" onsubmit="event.preventDefault()">
-          <label>年度<select name="academicYearKey"></select></label>
-          <label>学校<select name="schoolName"></select></label>
-          <label>学年<select name="grade"></select></label>
-          <label>学期<select name="term"></select></label>
-          <label>クラス<select name="classKey"></select></label>
-          <label>教科<select name="subject"></select></label>
-          <label class="wide">テスト名検索<input name="query" type="search" placeholder="例：分数、漢字"></label>
-          <label class="wide">並び順<select name="sort"></select></label>
+          <label><span>年度</span><select name="academicYearKey"></select></label>
+          <label><span>学校</span><select name="schoolName"></select></label>
+          <label><span>学年</span><select name="grade"></select></label>
+          <label><span>学期</span><select name="term"></select></label>
+          <label><span>クラス</span><select name="classKey"></select></label>
+          <label><span>教科</span><select name="subject"></select></label>
+          <label class="wide"><span>テスト名検索</span><input name="query" type="search" placeholder="例：分数、漢字"></label>
+          <label class="wide"><span>並び順</span><select name="sort"></select></label>
           <button class="wide secondary" type="button" onclick="resetGradingFilters()">条件をリセット</button>
         </form>
       </section>
@@ -3833,21 +3833,24 @@ body.sidebar-scrolling{cursor:ns-resize;user-select:none;-webkit-user-select:non
     <div id="gradingControlsHost" class="grading-import-form" aria-label="採点の準備">
       <div class="special-sidebar-section">
         <h3>答案を読み込む</h3>
-        <label>対象テスト<select id="gradingTestSet"></select></label>
-        <label>年度<input id="gradingAcademicYear" type="text" list="gradingAcademicYearChoices" required onchange="gradingAcademicYearChanged()"></label>
+        <label class="grading-field wide"><span>対象テスト</span><select id="gradingTestSet"></select></label>
+        <label class="grading-field"><span>年度設定</span><input id="gradingAcademicYear" type="text" list="gradingAcademicYearChoices" required onchange="gradingAcademicYearChanged()"></label>
         <datalist id="gradingAcademicYearChoices"></datalist>
-        <label>学期<select id="gradingTerm" required><option value="">学期を選択してください</option></select></label>
-        <div class="special-field-label">対象クラス</div>
-        <details id="classPicker" class="class-picker" ontoggle="handleClassPickerToggle(this)">
-          <summary><span>クラスを選択</span><span id="classPickerCount">未選択</span></summary>
-          <div id="classChecks" class="class-checks sidebar-class-checks"></div>
-        </details>
-        <div id="selectedClassSummary" class="selected-class-summary"><span>未選択</span></div>
-        <label class="pdf-file-field">答案PDF
+        <label class="grading-field"><span>学期設定</span><select id="gradingTerm" required onchange="gradingTermChanged()"><option value="">学期を選択してください</option></select></label>
+        <div class="grading-field wide">
+          <span id="gradingClassLabel" class="special-field-label">対象クラス</span>
+          <details id="classPicker" class="class-picker" aria-labelledby="gradingClassLabel" ontoggle="handleClassPickerToggle(this)">
+            <summary><span>クラスを選択</span><span id="classPickerCount">未選択</span></summary>
+            <div id="classChecks" class="class-checks sidebar-class-checks"></div>
+          </details>
+          <div id="selectedClassSummary" class="selected-class-summary"><span>未選択</span></div>
+        </div>
+        <div class="grading-field wide pdf-file-field">
+          <label for="pdfInput">答案PDF</label>
           <input id="pdfInput" type="file" accept="application/pdf" multiple>
-        </label>
+          <button id="processPdfButton" class="primary sidebar-load-button" type="button" onclick="processPdf()">PDFを読み込む</button>
+        </div>
         <p class="pdf-format-note">ScanSnapなどで読み取ったPDFを選択してください。答案上部の出席番号マークを読み取り、登録名簿へ自動で割り当てます。</p>
-        <button id="processPdfButton" class="primary sidebar-load-button" type="button" onclick="processPdf()">PDFを読み込む</button>
         <span id="pdfSummary" class="help pdf-load-status">未選択</span>
         <button id="openReviewButton" class="green step-next-button sidebar-review-button" type="button" onclick="openReviewFromLoad()">確認と修正へ</button>
       </div>
@@ -6401,6 +6404,24 @@ function pdfPageRecognition(page){
   return {text:`自動認識：${page.detectedAttendanceNo}番${group}${warnings.length?`（${warnings.join("・")}）`:""}`,warning:Boolean(warnings.length)};
 }
 
+const GRADING_TERM_PREF_KEY="yutori_grading_term_preference_v1";
+let gradingTermRevision=0;
+function validGradingTerm(term){return YutoriAssessmentContext.TERMS.some(({value})=>value===term)}
+function readGradingTermPreference(){
+  const term=localStorage.getItem(GRADING_TERM_PREF_KEY);
+  return validGradingTerm(term)?term:"";
+}
+async function gradingTermChanged(){
+  const input=resultsEl("gradingTerm"),term=input.value,revision=++gradingTermRevision;
+  if(!validGradingTerm(term))return;
+  try{
+    await runPersistenceOperation(()=>localStorage.setItem(GRADING_TERM_PREF_KEY,term),"grading-term");
+  }catch(error){
+    if(revision!==gradingTermRevision||input.value!==term)return;
+    if(error.name==="AbortError")input.value=readGradingTermPreference();
+    else alert(`学期設定を保存できませんでした。${error.message}`);
+  }
+}
 const ACADEMIC_YEAR_PREFS_KEY="yutori_academic_year_preferences_v1";
 let gradingYearRevision=0;
 let inheritedGradingYear=null;
@@ -8917,6 +8938,7 @@ async function initializeYutoriApp(){
 await YutoriBackup.recoverBeforeAppStart();
  refreshInheritedGradingYear(true);
  document.getElementById("gradingTerm").append(...YutoriAssessmentContext.TERMS.map(({value,label})=>new Option(label,value)));
+ document.getElementById("gradingTerm").value=readGradingTermPreference();
 outputLibraryState.shelvedIds=readOutputShelvedSessionIds();
 configureEditorWorkspace();
 ensureRosters();

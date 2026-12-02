@@ -1,4 +1,4 @@
-const CACHE_NAME="yutori-v0.3.56";
+const CACHE_NAME="yutori-v0.3.57";
 const APP_SHELL=[
   "./",
   "./index.html",
