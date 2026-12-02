@@ -468,6 +468,14 @@
       const request = tx.objectStore("journals").get("restore"); request.onsuccess = () => result(request.result || null);
     }); } finally { db.close(); }
   }
+  // A term writer only needs presence; do not clone potentially large restore data.
+  async function hasRestoreJournal() {
+    const db = await openMetaDb();
+    try { return await transactionResult(db, "journals", "readonly", (tx, result) => {
+      const request = tx.objectStore("journals").count("restore");
+      request.onsuccess = () => result(request.result !== 0);
+    }); } finally { db.close(); }
+  }
   const verifiedSafetyTransitions = new WeakSet();
   async function commitJournal(journal, descriptor, remove = false) {
     const db = await openMetaDb();
@@ -595,7 +603,7 @@
     saveDestinationMeta, clearDestinationHandle, getLastBackupMeta, getActiveDataDbDescriptor,
     saveActiveDataDbDescriptor, openActiveDataDb, createSnapshotRecordSource,
     createStageWriter, createStageFromArchive, deleteDatabase, deleteAllRestoreStagesExcept, deleteRestoreStage, reclaimAbandonedStages,
-    beginRestoreJournal, getRestoreJournal, setRestorePhase, switchActiveDataDb, applyOwnedLocalStorage,
+    beginRestoreJournal, getRestoreJournal, hasRestoreJournal, setRestorePhase, switchActiveDataDb, applyOwnedLocalStorage,
     rollbackRestore, finalizeRestore, validateRestoreTarget, dataIdentity, commitJournal, commitSafetyRecovery,
   });
 })(globalThis);

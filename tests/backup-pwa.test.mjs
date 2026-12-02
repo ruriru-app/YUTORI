@@ -142,20 +142,23 @@ test("APP_SHELL v0.3.57 precaches geometry, backup and result-export dependencie
 });
 
 // Serve actual historical/current worker bytes; only one HTTP asset response is faulted.
-async function createInstallFailureFixture({ oldWorker = false } = {}) {
+async function createInstallFailureFixture({ oldWorker = false, mixed56 = false } = {}) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-  const historical = execFileSync("git", ["show", "dcd0a2c606cc2edfd34bd7320a8f4026a2fc9bb9:sw.js"], { cwd: root });
-  const fixture = { oldWorker, missing: false, stalled: false, stalledResponses: [] };
+  const ref=mixed56?"bd84a4b":"dcd0a2c606cc2edfd34bd7320a8f4026a2fc9bb9";
+  const historical = execFileSync("git", ["show", ref+":sw.js"], { cwd: root });
+  const changedAssets=["yutori-backup-storage.js","yutori-backup.js","yutori-grading-entry.css"];
+  const oldAssets=new Map(mixed56?changedAssets.map(name=>["/assets/"+name,execFileSync("git",["show",ref+":assets/"+name],{cwd:root})]):[]);
+  const fixture = { oldWorker:oldWorker||mixed56, serveOldAssets:mixed56, missing: false, stalled: false, stalledResponses: [] };
   const server = http.createServer(async (request, response) => {
     try {
       const pathname = new URL(request.url, "http://localhost").pathname;
       if (pathname === "/__test_blank__") return response.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>Worker fixture</title>");
       if (fixture.missing && pathname === "/assets/yutori-backup-storage.js") return response.writeHead(404).end();
-      if (fixture.stalled && pathname === "/assets/yutori-backup-storage.js") { fixture.stalledResponses.push(response); return; }
+      if (fixture.stalled && request.url === "/assets/yutori-backup-storage.js") { fixture.stalledResponses.push(response); return; }
       const filename = path.resolve(root, pathname === "/" ? "index.html" : pathname.slice(1));
       if (!filename.startsWith(`${root}${path.sep}`)) return response.writeHead(403).end();
-      const body = pathname === "/sw.js" && fixture.oldWorker ? historical : await readFile(filename);
-      response.writeHead(200, { "content-type": pathname.endsWith(".js") ? "text/javascript" : pathname.endsWith(".html") || pathname === "/" ? "text/html" : "application/octet-stream", "cache-control": "no-store" });
+      const body = pathname === "/sw.js" && fixture.oldWorker ? historical : fixture.serveOldAssets&&oldAssets.has(pathname)?oldAssets.get(pathname):await readFile(filename);
+      response.writeHead(200, { "content-type": pathname.endsWith(".js") ? "text/javascript" : pathname.endsWith(".css")?"text/css":pathname.endsWith(".html") || pathname === "/" ? "text/html" : "application/octet-stream", "cache-control": "no-store" });
       response.end(body);
     } catch { response.writeHead(404).end(); }
   });
@@ -191,6 +194,33 @@ async function failureWithinBound(page, options, boundMs = 1500) {
     ]);
   } finally { clearTimeout(timer); }
 }
+
+test("new HTML under the v56 cache-first worker loads matching term and layout assets", {timeout:20000}, async()=>{
+  const fixture=await createInstallFailureFixture({mixed56:true}),page=fixture.page;
+  try{
+    await registerAndWaitForWorker(page);
+    const stale=await page.evaluate(async()=>(await (await caches.open("yutori-v0.3.56")).match("/assets/yutori-backup-storage.js")).text());
+    assert.ok(!stale.includes("hasRestoreJournal"));fixture.serveOldAssets=false;
+    const warnings=[],errors=[];
+    page.on("dialog",async d=>{warnings.push(d.message());await d.accept()});
+    page.on("pageerror",e=>errors.push(e.message));
+    await page.goto(new URL("/",page.url()).href);await page.evaluate(()=>yutoriAppInitialization);
+    assert.equal(await page.title(),"YUTORI v0.3.57");
+    await page.locator('header [data-screen="gradingScreen"]').click();
+    await page.getByRole("combobox",{name:"学期設定",exact:true}).selectOption("term2");
+    await page.evaluate(()=>runPersistenceOperation(()=>{}));
+    assert.deepEqual(warnings,[]);assert.equal(await page.evaluate(()=>localStorage.getItem("yutori_grading_term_preference_v1")),"term2");
+    // Check actual fetched bytes for each coupled asset, not just its URL.
+    const current=await page.evaluate(async()=>{
+      const urls=[...Array.from(document.scripts,s=>s.src),...Array.from(document.styleSheets,s=>s.href)].filter(Boolean).map(s=>new URL(s))
+        .filter(u=>/\/yutori-(?:backup(?:-storage)?\.js|grading-entry\.css)$/.test(u.pathname));
+      return Promise.all(urls.map(async u=>[u.pathname,await (await fetch(u)).text()]));
+    });
+    assert.equal(current.length,3);
+    for(const [pathname,bytes] of current)assert.equal(bytes,await readFile(new URL(".."+pathname,import.meta.url),"utf8"),pathname);
+    assert.deepEqual(errors,[]);
+  }finally{await fixture.close()}
+});
 
 test("APP_SHELL missing backup asset rejects fresh installation promptly", { timeout: 15000 }, async t => {
   const fixture = await createInstallFailureFixture();

@@ -18,6 +18,19 @@ const open=()=>page.locator('header [data-screen="gradingScreen"]').click();
 const term=()=>page.locator("#gradingTerm");
 const drain=()=>page.evaluate(()=>runPersistenceOperation(()=>{}));
 const stored=()=>page.evaluate(k=>localStorage.getItem(k),key);
+async function secondTab(){
+  const tab=await page.context().newPage();
+  tab.on("pageerror",err=>errors.push(err.message));
+  tab.on("dialog",async d=>{dialogs.push(d.message());await d.accept()});
+  await tab.goto(page.url());await tab.evaluate(()=>yutoriAppInitialization);
+  await tab.locator('header [data-screen="gradingScreen"]').click();return tab;
+}
+async function holdWriter(tab){
+  await tab.evaluate(()=>{window.held=runExclusiveOperation("pdf-import",()=>new Promise(r=>window.release=r))});
+}
+async function releaseWriter(tab){
+  await tab.evaluate(async()=>{release();await held;await runPersistenceOperation(()=>{})});
+}
 async function reload(){await page.reload();await page.evaluate(()=>yutoriAppInitialization);await open()}
 async function capture(label){
   if(!process.env.YUTORI_FORM_CAPTURE)return;
@@ -107,6 +120,66 @@ test("queued choices save the captured term in order",async()=>{
   await page.evaluate(async()=>{release();await held});await drain();
   assert.deepEqual(await page.evaluate(()=>logTerms),["term1","term3"]);
 });
+for(const mirrored of [false,true])test("a pending tab cannot overwrite a later live tab choice; mirrored="+mirrored,async()=>{
+  await open();const other=await secondTab(),[early,later]=mirrored?[other,page]:[page,other];
+  await holdWriter(early);
+  await early.locator("#gradingTerm").selectOption("term1");
+  await later.locator("#gradingTerm").selectOption("term3");
+  await later.evaluate(()=>runPersistenceOperation(()=>{}));assert.equal(await stored(),"term3");
+  await releaseWriter(early);
+  assert.equal(await early.locator("#gradingTerm").inputValue(),"term1");
+  assert.equal(await later.locator("#gradingTerm").inputValue(),"term3");
+  assert.equal(await stored(),"term3");await reload();assert.equal(await term().inputValue(),"term3");
+});
+for(const sequence of ["both deferred","same value","ABA"])test("pending tab intents: "+sequence,async()=>{
+  await open();const other=await secondTab();
+  await holdWriter(page);await holdWriter(other);
+  await page.evaluate(k=>{
+    window.writes=[];const write=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(n,v){write.call(this,n,v);if(n===k)writes.push(v)};
+  },key);
+  await term().selectOption("term1");
+  await other.locator("#gradingTerm").selectOption(sequence==="same value"?"term1":"term3");
+  if(sequence==="ABA")await term().selectOption("term2");
+  await releaseWriter(page);
+  assert.deepEqual(await page.evaluate(()=>writes),sequence==="ABA"?["term2"]:[]);
+  assert.equal(await stored(),sequence==="ABA"?"term2":null);
+  await releaseWriter(other);
+  assert.equal(await stored(),{"both deferred":"term3","same value":"term1","ABA":"term2"}[sequence]);
+  assert.equal(await term().inputValue(),sequence==="ABA"?"term2":"term1");
+  assert.equal(await other.locator("#gradingTerm").inputValue(),sequence==="same value"?"term1":"term3");
+});
+for(const cause of ["QuotaExceededError","AbortError","missing locks"])test("coordination claim failure keeps the selection and warns: "+cause,async()=>{
+  await open();await term().selectOption("term1");await drain();
+  const other=await secondTab();
+  await other.evaluate(cause=>{
+    if(cause==="missing locks"){Object.defineProperty(navigator,"locks",{value:undefined});return}
+    const put=Storage.prototype.setItem;Storage.prototype.setItem=function(...args){
+      if(args[0]==="yutori-control:grading-term-batch")throw new DOMException("fixture claim failure",cause);
+      return put.apply(this,args);
+    };
+  },cause);
+  await other.locator("#gradingTerm").selectOption("term3");await other.evaluate(()=>runPersistenceOperation(()=>{}));
+  assert.equal(await other.locator("#gradingTerm").inputValue(),"term3");assert.equal(await stored(),"term1");
+  assert.ok(dialogs.some(msg=>/学期.*保存/.test(msg)),JSON.stringify(dialogs));
+});
+test("both term commits wait for the origin lock and honor the later explicit intent",async()=>{
+  await open();const other=await secondTab();await holdWriter(page);
+  await term().selectOption("term1");
+  // Both tabs must wait at their actual write, even with their intent already published.
+  await other.evaluate(()=>new Promise(acquired=>{
+    window.heldLock=navigator.locks.request("yutori:grading-term",()=>new Promise(release=>{
+      window.releaseLock=release;acquired();
+    }));
+  }));
+  await other.locator("#gradingTerm").selectOption("term3");
+  await page.evaluate(()=>{release();runPersistenceOperation(()=>{window.writerDrained=true})});
+  await page.waitForFunction(async()=>window.writerDrained||
+    (await navigator.locks.query()).pending.filter(r=>r.name==="yutori:grading-term").length>=2);
+  assert.equal(await stored(),null);assert.ok(!await page.evaluate(()=>window.writerDrained));
+  await other.evaluate(async()=>{releaseLock();await heldLock;await runPersistenceOperation(()=>{})});await drain();
+  assert.equal(await stored(),"term3");assert.equal(await term().inputValue(),"term1");
+});
 test("changing the local default leaves past grades and PDF bytes alone; a new PDF uses the visible term",async()=>{
   const prior={id:"historic",questions:["問"],modelAnswers:["答"],classes:["A"],grades:{"A::1::0":{mark:"ok"}},
     reporting:{version:1,classes:{A:{term:"term1",academicYear:2025}}},lastSavedAt:100};
@@ -132,9 +205,10 @@ test("changing the local default leaves past grades and PDF bytes alone; a new P
   const before=await snapshot();await term().selectOption("term2");await drain();
   assert.deepEqual(await snapshot(),before);assert.equal(await stored(),"term2");
   // A later change in a different tab changes the default, not this prepared form.
-  const other=await page.context().newPage();await other.goto(page.url());await other.evaluate(()=>yutoriAppInitialization);
-  await other.locator('header [data-screen="gradingScreen"]').click();
+  const other=await secondTab();await holdWriter(page);
+  await term().selectOption("term3");await term().selectOption("term2");
   await other.locator("#gradingTerm").selectOption("secondHalf");await other.evaluate(()=>runPersistenceOperation(()=>{}));
+  await releaseWriter(page);assert.deepEqual(await snapshot(),before);
   assert.equal(await stored(),"secondHalf");assert.equal(await term().inputValue(),"term2");
   await page.locator("#pdfInput").setInputFiles({name:"new.pdf",mimeType:"application/pdf",buffer:await other.pdf({pageRanges:"1"})});
   await page.locator("#processPdfButton").click();await drain();
@@ -162,9 +236,20 @@ test("an older failed queued choice cannot disturb the newer field choice",async
   await page.evaluate(async()=>{release();await held});await drain();
   assert.equal(await term().inputValue(),"term3");assert.equal(await stored(),"term3");assert.deepEqual(dialogs,[]);
 });
-for(const scenario of ["replacement","old archive","rollback","cancel"])test("term preference across real restore: "+scenario,async()=>{
-  await page.evaluate(k=>localStorage.setItem(k,"term1"),key);await reload();
-  const result=await page.evaluate(async({k,scenario})=>{
+for(const foreign of [false,true])for(const scenario of ["replacement","old archive","rollback","cancel"])
+  test("term preference across real restore: "+scenario+"; foreign="+foreign,()=>checkTermRestore(scenario,foreign));
+test("full backup and restore remain usable when Web Locks cannot remember a term",()=>checkTermRestore("replacement",false,true));
+async function checkTermRestore(scenario,foreign,noLocks=false){
+  await open();await term().selectOption("term1");await drain();await reload();
+  const other=foreign?await secondTab():null;
+  if(other){
+    // Startup schedules an unrelated editor draft save. Finish it before the
+    // safety snapshot so the held term is the only foreign pending writer.
+    await other.evaluate(()=>waitForPersistenceIdle());
+    await holdWriter(other);await other.locator("#gradingTerm").selectOption("term3");
+  }
+  const result=await page.evaluate(async({k,scenario,foreign,noLocks})=>{
+    if(noLocks)Object.defineProperty(navigator,"locks",{value:undefined});
     const entries=[{type:"localStorage",source:"localStorage",key:"yutori_rosters",value:"{}"}];
     if(scenario!=="old archive")entries.unshift({type:"localStorage",source:"localStorage",key:k,value:"secondHalf"});
     const manifest={formatVersion:1,createdAt:"2026-10-01T01:02:03Z",appVersion:"v0.3.40",counts:{localStorage:entries.length},
@@ -173,8 +258,15 @@ for(const scenario of ["replacement","old archive","rollback","cancel"])test("te
     const handle=await (await navigator.storage.getDirectory()).getFileHandle("safety.yutori",{create:true});
     let reloaded=0;YutoriBackup.configure({pickSaveFile:async()=>handle,reload:()=>reloaded++});
     const candidate=await YutoriBackup.inspectRestoreFile(archive),safety=await YutoriBackup.saveSafetyBackup(candidate);
-    let archived;await YutoriBackupArchive.readArchiveStream(await handle.getFile(),{onRecord:r=>{if(r.key===k)archived=r.value}});
-    const field=document.getElementById("gradingTerm");field.value="term3";field.dispatchEvent(new Event("change",{bubbles:true}));
+    const keys=[];let archived;const backup=await YutoriBackupArchive.readArchiveStream(await handle.getFile(),{onRecord:r=>{
+      if(r.source==="localStorage")keys.push(r.key);if(r.key===k)archived=r.value;
+    }});
+    const field=document.getElementById("gradingTerm");
+    let releaseLock;
+    if(!foreign&&!noLocks&&scenario==="replacement")await new Promise(acquired=>{
+      navigator.locks.request("yutori:grading-term",()=>new Promise(release=>{releaseLock=release;acquired()}));
+    });
+    if(!foreign){field.value="term3";field.dispatchEvent(new Event("change",{bubbles:true}))}
     const held=localStorage.getItem(k);
     if(scenario==="cancel")await YutoriBackup.cancelRestore();
     else{
@@ -184,16 +276,36 @@ for(const scenario of ["replacement","old archive","rollback","cancel"])test("te
         write.call(this,n,v);
       };
       YutoriBackup.setRestoreConfirmation(true);
-      try{await YutoriBackup.replaceWithCandidate(candidate,safety)}
+      try{
+        const replacing=YutoriBackup.replaceWithCandidate(candidate,safety);
+        // The original event already enrolled the save in the busy restore queue.
+        releaseLock?.();await replacing;
+      }
       catch(e){if(scenario!=="rollback"||e.name!=="QuotaExceededError")throw e}
       finally{Storage.prototype.setItem=write}
     }
     if(!reloaded)await runPersistenceOperation(()=>{});
-    return {held,archived,raw:localStorage.getItem(k),visible:field.value,reloaded};
-  },{k:key,scenario});
+    return {held,archived,keys,stores:backup.manifest.indexedDB.stores.map(s=>s.name),raw:localStorage.getItem(k),visible:field.value,reloaded};
+  },{k:key,scenario,foreign,noLocks});
+  if(noLocks)assert.ok(dialogs.some(msg=>/学期.*保存/.test(msg)),JSON.stringify(dialogs));
   const value={replacement:"secondHalf","old archive":null,rollback:"term1",cancel:"term3"}[scenario];
   assert.equal(result.held,"term1");assert.equal(result.archived,"term1");
-  assert.equal(result.raw,value);assert.equal(result.reloaded,Number(["replacement","old archive"].includes(scenario)));
-  if(!result.reloaded)assert.equal(result.visible,value);
+  assert.ok(!result.keys.includes("yutori-control:grading-term-batch"));assert.deepEqual(result.stores.sort(),["pdfFiles","pdfPages"]);
+  assert.equal(result.raw,foreign&&scenario==="cancel"?"term1":value);
+  assert.equal(result.reloaded,Number(["replacement","old archive"].includes(scenario)));
+  if(!result.reloaded)assert.equal(result.visible,foreign?"term1":value);
+  if(other){
+    await releaseWriter(other);assert.equal(await stored(),value);
+    assert.equal(await other.locator("#gradingTerm").inputValue(),"term3");
+    if(scenario==="replacement"){
+      // A confirmed replacement isn't complete until startup checks the restored data.
+      await other.locator("#gradingTerm").selectOption("term2");await other.evaluate(()=>runPersistenceOperation(()=>{}));
+      assert.equal(await stored(),"secondHalf");assert.equal(await other.locator("#gradingTerm").inputValue(),"term2");
+      assert.ok(dialogs.some(msg=>/学期.*保存/.test(msg)),JSON.stringify(dialogs));
+    }
+  }
   await reload();assert.equal(await term().inputValue(),value||"");
-});
+  if(scenario==="replacement"){
+    await term().selectOption("term2");await drain();await reload();assert.equal(await term().inputValue(),"term2");
+  }
+}

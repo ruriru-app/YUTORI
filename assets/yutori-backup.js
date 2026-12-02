@@ -575,9 +575,12 @@
       let journal;
       try {
         invalidateOldPersistence();
-        await options.waitForIdle();
-        if (await storage().dataIdentity({ name: candidate.stageDbName, version: candidate.manifest.indexedDB.version }, candidate.manifest, candidate.localStorageEntries) !== candidate.dataHash) throw new Error("Stage changed");
-        journal = await storage().beginRestoreJournal({ candidate, safetyBackup, oldLocalStorage: storage().collectLocalStorageEntries() });
+        const startJournal = async () => {
+          await options.waitForIdle();
+          if (await storage().dataIdentity({ name: candidate.stageDbName, version: candidate.manifest.indexedDB.version }, candidate.manifest, candidate.localStorageEntries) !== candidate.dataHash) throw new Error("Stage changed");
+          return storage().beginRestoreJournal({ candidate, safetyBackup, oldLocalStorage: storage().collectLocalStorageEntries() });
+        };
+        journal = await (global.withGradingTermRestoreFence ? global.withGradingTermRestoreFence(startJournal) : startJournal());
         storage().applyOwnedLocalStorage(candidate.localStorageEntries);
         journal = await storage().setRestorePhase(journal, "local-storage-applied");
         journal = await storage().switchActiveDataDb(journal.targetDescriptor, journal);

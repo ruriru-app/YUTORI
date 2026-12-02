@@ -28,7 +28,11 @@ const APP_SHELL=[
   "./assets/yutori-grading-entry.css",
   "./assets/yutori-backup-archive.js",
   "./assets/yutori-backup-storage.js",
-  "./assets/yutori-backup.js"
+  "./assets/yutori-backup.js",
+  // The new HTML can already be served while a v56 cache-first worker controls the tab.
+  "./assets/yutori-grading-entry.css?v=57",
+  "./assets/yutori-backup-storage.js?v=57",
+  "./assets/yutori-backup.js?v=57"
 ];
 
 self.addEventListener("install",event=>{
