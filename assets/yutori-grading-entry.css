@@ -56,6 +56,7 @@
 @container (max-width:32rem){
   .grading-import-form .special-sidebar-section { grid-template-columns:minmax(0,1fr) }
   .grading-import-form .grading-field { grid-template-columns:3.5rem minmax(0,1fr); column-gap:5px }
+  .grading-import-form .pdf-file-field { grid-template-columns:3.5rem minmax(0,1fr) auto }
   .grading-import-form .grading-field > select { padding-inline:6px }
 }
 @container (max-width:22rem){

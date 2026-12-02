@@ -37,7 +37,7 @@ async function assertLeft(scope,text,field){
   assert.ok(a.width>0&&b.width>0&&a.right<=b.x+1&&a.bottom>b.y&&a.top<b.y+b.height,
     text+" should be left of its control: "+JSON.stringify([a,b]));
 }
-for(const width of [320,960,1280]){
+for(const width of [320,480,540,960,1280]){
   test("import settings and native PDF chooser sit beside their labels at "+width,async()=>{
     await page.setViewportSize({width,height:800});await open();
     const view=page.locator("#loadView");
@@ -48,7 +48,8 @@ for(const width of [320,960,1280]){
     await assertLeft(view,"対象クラス",view.locator("#classPicker summary"));
     const file=view.getByLabel("答案PDF",{exact:true}),button=view.getByRole("button",{name:"PDFを読み込む",exact:true});
     const a=await file.boundingBox(),b=await button.boundingBox();
-    assert.ok(a.x+a.width<=b.x+1&&Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y)>20);
+    assert.ok(a.x+a.width<=b.x+1&&Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y)>20,
+      "read button should be right of the chooser: "+JSON.stringify({file:a,read:b}));
     assert.ok(await file.evaluate(el=>{
       const css=getComputedStyle(el),chooser=getComputedStyle(el,"::file-selector-button");
       const ctx=document.createElement("canvas").getContext("2d");ctx.font=chooser.font;
@@ -60,6 +61,8 @@ for(const width of [320,960,1280]){
     assert.ok(await view.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&document.documentElement.scrollWidth<=innerWidth));
     await capture(width+"-import");
   });
+}
+for(const width of [320,960,1280]){
   test("catalog filter labels remain beside their controls at "+width,async()=>{
     await page.setViewportSize({width,height:800});await open();
     for(const name of ["採点を再開する","終了した採点を確認する"]){
