@@ -92,6 +92,26 @@ test("the seven optional filters use one saved class snapshot and keep independe
   assert.equal(await control("学校").inputValue(),"西小");
   await panel().getByRole("button",{name:"条件をリセット"}).click();assert.equal(await control("学校").inputValue(),"");
 });
+test("a diagnostic null before a valid session does not block its late PDF dialog",async()=>{
+  await enter([null,{...record("late","追試対象",1),assignmentMode:"attendance-mark",questions:["合成問題"],answers:{e:[
+    {no:1,name:"受験済み",pageId:"assigned"},{no:2,name:"追試児童",pageId:"",absent:true}
+  ]}}]);
+  await menu(1).click();
+  assert.ok(await page.locator("#gradingLifecycleDiagnostics").isVisible());
+  const card=page.locator("#resumeList .resume-item").filter({hasText:"追試対象"});
+  await card.getByRole("button",{name:"個別のPDF読込",exact:true}).click();
+  const dialog=page.locator("#latePdfModal");
+  assert.ok(await dialog.isVisible());
+  assert.match(await dialog.locator("#latePdfSessionTitle").innerText(),/追試対象/);
+  assert.deepEqual(await dialog.locator(".late-pdf-candidate").allTextContents(),["現行組 02 追試児童"]);
+  const printer=await page.context().newPage();
+  const buffer=await printer.pdf({format:"A4"});await printer.close();
+  await dialog.locator("#latePdfInput").setInputFiles({name:"synthetic-late.pdf",mimeType:"application/pdf",buffer});
+  await dialog.locator("#latePdfSubmitButton").click();await page.locator("#reviewView").waitFor();
+  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem(sessionsKey())));
+  assert.equal(saved.length,2);assert.ok(saved.includes(null));
+  assert.deepEqual(saved.find(s=>s?.id==="late").files.map(f=>f.name),["synthetic-late.pdf"]);
+});
 test("a delayed completion updates the currently selected catalog",async()=>{
   await enter();await menu(1).click();
   await page.evaluate(()=>{window.testWriter=runExclusiveOperation("backup",()=>new Promise(resolve=>window.releaseWriter=resolve))});

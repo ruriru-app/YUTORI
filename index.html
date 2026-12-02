@@ -7737,7 +7737,7 @@ document.getElementById("gradingFilterForm").addEventListener("input",event=>{
 
 let latePdfContext={sessionId:"",candidates:[]};
 function openLatePdfModal(sessionId){
-  const session=JSON.parse(localStorage.getItem(sessionsKey())||"[]").find(item=>item.id===sessionId);if(!session)return alert("採点データを読み込めませんでした。");
+  const session=JSON.parse(localStorage.getItem(sessionsKey())||"[]").find(item=>item?.id===sessionId);if(!session)return alert("採点データを読み込めませんでした。");
   const candidates=sessionMissingStudents(session);if(!candidates.length)return alert("個別答案を追加できる生徒はいません。");
   latePdfContext={sessionId,candidates};
   const title=[session.subject,session.unit,session.testName].filter(Boolean).join(" ")||"名称未設定";
