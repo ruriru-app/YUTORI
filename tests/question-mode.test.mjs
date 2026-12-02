@@ -230,6 +230,7 @@ test("a draft reload restores separate mode while a legacy draft defaults to inl
   assert.equal(persisted.state.questionMode, "separate");
   assert.equal(persisted.state.answerFormat, "word");
   await page.reload({ waitUntil: "domcontentloaded" });
+  await page.evaluate(() => globalThis.yutoriAppInitialization);
   assert.equal(await page.locator('input[name="questionMode"][value="separate"]').isChecked(), true);
   assert.equal(await page.locator('input[name="answerFormat"][value="word"]').isChecked(), true);
   assert.deepEqual(await page.evaluate(() => ({ mode: state.questionMode, answers: state.answers })), { mode: "separate", answers: ["apple", "dog"] });
@@ -238,6 +239,7 @@ test("a draft reload restores separate mode while a legacy draft defaults to inl
     localStorage.setItem(CURRENT_DRAFT_KEY, JSON.stringify({ state: { questions: ["りんご"], answers: ["apple"] } }));
   });
   await page.reload({ waitUntil: "domcontentloaded" });
+  await page.evaluate(() => globalThis.yutoriAppInitialization);
   assert.equal(await page.locator('input[name="questionMode"][value="inline"]').isChecked(), true);
   assert.equal(await page.locator('input[name="answerFormat"][value="extended"]').isChecked(), true);
   assert.equal(await page.evaluate(() => state.questionMode), "inline");

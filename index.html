@@ -5374,20 +5374,23 @@ function readGradingImportTests(){
   return [{id:"current",name:testTileTitle(state,"現在作成中のテスト"),displayTitle:testDisplayTitle(state),testName:String(state.testName||""),grade:state.grade||"",subject:state.subject||"",unit:state.unit||"",titleVisibility:normalizeTitleVisibility(state.titleVisibility),paperSize:state.paperSize||"a4",orientation:state.orientation==="landscape"?"landscape":"portrait",rows:Number(state.rows)||10,cols:Number(state.cols)||3,flow:state.flow==="row"?"row":"column",answerLine:state.answerLine||"fourline",fourLineHeight:state.fourLineHeight||"auto",answerFormat:normalizeAnswerFormat(state),questionMode:state.questionMode==="separate"?"separate":"inline",questions:[...state.questions],answers:[...state.answers]}];
 }
 function refreshGradeUi(){
-  const tests=readGradingImportTests(),previousTestId=gradingState.selectedTestId||currentSavedTestId||"";
+  const testSelect=document.getElementById("gradingTestSet"),classChecks=document.getElementById("classChecks");
+  const tests=readGradingImportTests(),formTestId=testSelect.value;
+  const previousTestId=tests.some(item=>item.id===formTestId)?formTestId:gradingState.selectedTestId||currentSavedTestId||"";
   const selectedTestId=tests.some(item=>item.id===previousTestId)?previousTestId:tests[0].id;
   if(!gradingState.sessionId){
     gradingState.testSets=tests;
     gradingState.selectedTestId=selectedTestId;
   }
-  const testSelect=document.getElementById("gradingTestSet");
   testSelect.innerHTML=tests.map(t=>`<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`).join("");
   testSelect.value=selectedTestId;
   const classNames=Object.keys(gradingState.rosters);
-  const selectedClasses=new Set(gradingState.classes);
-  document.getElementById("classChecks").innerHTML=classNames.length?classNames.map((c,i)=>{
+  // An existing, unchecked picker is a deliberate empty selection, not first use.
+  const selectedClasses=classChecks.querySelector("input")?new Set(selectedClassNames())
+    :gradingState.classes.length?new Set(gradingState.classes):new Set(classNames.slice(0,2));
+  classChecks.innerHTML=classNames.length?classNames.map(c=>{
     const schoolName=classProfileText(gradingState.classProfiles[c]||{},"schoolName").trim(),displayName=classDisplayName(c);
-    return `<label class="class-chip" title="${escapeHtml(classFullDisplayName(c))}"><input type="checkbox" value="${escapeHtml(c)}" ${(selectedClasses.size?selectedClasses.has(c):i<2)?"checked":""} onchange="updateSelectedClassSummary()"><span class="class-chip-copy">${schoolName?`<small>${escapeHtml(schoolName)}</small>`:""}<span>${escapeHtml(displayName)}</span></span></label>`;
+    return `<label class="class-chip" title="${escapeHtml(classFullDisplayName(c))}"><input type="checkbox" value="${escapeHtml(c)}" ${selectedClasses.has(c)?"checked":""} onchange="updateSelectedClassSummary()"><span class="class-chip-copy">${schoolName?`<small>${escapeHtml(schoolName)}</small>`:""}<span>${escapeHtml(displayName)}</span></span></label>`;
   }).join(""):'<span class="help">設定からクラスを登録してください。</span>';
   updateSelectedClassSummary();
   renderClassSettings();
@@ -7604,13 +7607,17 @@ function sessionMissingStudents(session){
   return arrayOrEmpty(session.classes).filter(value=>typeof value==="string").flatMap(className=>recordArray(session.answers?.[className]).filter(person=>person.absent||!person.pageId).map(person=>({className,no:person.no,name:person.name,absent:Boolean(person.absent)})));
 }
 const pendingGradingLifecycle=new Map();
-function readGradingLifecycleTarget(sessionId){
+function readGradingLifecycleTarget(sessionId,{activeOnly=false}={}){
+  if(typeof sessionId!=="string"||!sessionId.trim())throw new Error("変更対象の採点データを確認してください。");
   const key=sessionsKey(),sessions=JSON.parse(localStorage.getItem(key)||"[]");
   if(!Array.isArray(sessions))throw new Error("保存された採点データの形式が正しくありません。");
   const indices=[];
   sessions.forEach((session,index)=>{if(session?.id===sessionId)indices.push(index)});
   if(!indices.length)throw new Error("変更対象の採点データがありません。");
   if(indices.length!==1)throw new Error("同じ識別子の採点データが複数あります。");
+  const lifecycle=YutoriGradingLifecycle.readLifecycle(sessions[indices[0]]);
+  if(lifecycle.state==="invalid")throw new Error(lifecycle.problems[0].message);
+  if(activeOnly&&lifecycle.state!=="active")throw new Error("終了した採点です。「採点を再開する」に戻してから個別のPDFを読み込んでください。");
   return {key,sessions,index:indices[0]};
 }
 function setGradingLifecycle(sessionId,state){
@@ -7619,7 +7626,6 @@ function setGradingLifecycle(sessionId,state){
   // runPersistenceOperation tracks only the running callback, never a request
   // waiting behind backup/restore, whose idle checks must be able to finish.
   const promise=runPersistenceOperation(()=>{
-    if(typeof sessionId!=="string"||!sessionId.trim())throw new Error("変更対象の採点データを確認してください。");
     // Do not let an ordinary grading flush collapse a duplicate or recreate a missing target.
     readGradingLifecycleTarget(sessionId);
     savePendingGradingSession();
@@ -7655,6 +7661,7 @@ async function moveGradingFromEntry(button,session,state,missingCount){
   }finally{button.disabled=false}
 }
 function gradingFacetLabel(facet){
+  if(facet.classKey&&![facet.schoolName,facet.grade,facet.className].some(value=>value.trim()))return facet.classKey+"（所属未設定）";
   return [facet.schoolName,facet.grade&&gradeLabel(facet.grade),facet.className||facet.classKey||"クラス未設定"].filter(Boolean).join("　");
 }
 function resumeCardHtml(session,lifecycle){
@@ -7751,28 +7758,36 @@ function openLatePdfModal(sessionId){
     `<div class="late-pdf-group"><strong>${escapeHtml(classFullDisplayName(key))}</strong>`+
     people.map(person=>`<span class="late-pdf-candidate">${escapeHtml(resumeClassLabel(key))} ${escapeHtml(String(person.no).padStart(2,"0"))} ${escapeHtml(person.name)}</span>`).join("")+"</div>").join("");
   document.getElementById("latePdfInput").value="";
+  const submit=document.getElementById("latePdfSubmitButton");submit.disabled=false;submit.textContent="読み込んで確認";
   document.querySelector('input[name="lateGradingMode"][value="late-only"]').checked=true;
   const status=document.getElementById("latePdfStatus");status.className="late-pdf-status";status.textContent="読み込み後、「要確認のPDF」を該当する生徒のタイルへ割り当てます。";
   latePdfModal.classList.add("show");latePdfModal.setAttribute("aria-hidden","false");
 }
 function closeLatePdfModal(){latePdfModal.classList.remove("show");latePdfModal.setAttribute("aria-hidden","true");latePdfContext={sessionId:"",candidates:[]}}
 function handleLatePdfBackdrop(event){if(event.target===event.currentTarget)closeLatePdfModal()}
-function processLatePdf(){return runPersistenceOperation(operation=>processLatePdfUnlocked(operation),"late-pdf-import")}
-async function processLatePdfUnlocked(operation){
-  const sessionId=latePdfContext.sessionId,files=[...(document.getElementById("latePdfInput").files||[])],mode=document.querySelector('input[name="lateGradingMode"]:checked')?.value||"late-only";
+function processLatePdf(){
+  const context=latePdfContext,files=[...document.getElementById("latePdfInput").files],mode=document.querySelector('input[name="lateGradingMode"]:checked')?.value||"late-only";
+  return runPersistenceOperation(operation=>{
+    if(context===latePdfContext)return processLatePdfUnlocked(context,files,mode,operation);
+  },"late-pdf-import");
+}
+async function processLatePdfUnlocked(context,files,mode,operation){
+  const {sessionId}=context;
   const status=document.getElementById("latePdfStatus"),button=document.getElementById("latePdfSubmitButton");
   if(!sessionId)return;
   if(!files.length){status.className="late-pdf-status error";status.textContent="追加するPDFを選択してください。";return}
   if(files.some(file=>file.type!=="application/pdf"&&!file.name.toLowerCase().endsWith(".pdf"))){status.className="late-pdf-status error";status.textContent="PDFファイルだけを選択してください。";return}
   button.disabled=true;button.textContent="読み込み中…";status.className="late-pdf-status loading";status.textContent="既存の採点データを準備しています…";
   try{
+    // Reject stale dialogs before resume can flush or replace the active work.
+    readGradingLifecycleTarget(sessionId,{activeOnly:true});
     if(!await resumeGradingSession(sessionId,operation))throw new Error("採点データを再開できませんでした。");
     const firstFileIndex=gradingState.files.length,batchId=`late-${Date.now()}`,addedPages=[];
     for(let index=0;index<files.length;index++){
       const file=files[index],fileIndex=firstFileIndex+index;
       await saveAdditionalPdfFileToIndexedDB(sessionId,file,fileIndex,operation);
       gradingState.files.push(file);
-      const pages=await renderPdfFile(file,fileIndex,sessionId,{operation,idPrefix:`${batchId}-f`,onProgress:text=>{status.textContent=text}});
+      const pages=await renderPdfFile(file,fileIndex,sessionId,{operation,idPrefix:`${batchId}-f`,onProgress:text=>{if(context===latePdfContext)status.textContent=text}});
       pages.forEach(page=>{page.lateAdded=true;page.lateBatchId=batchId;page.assignmentStatus="late-unassigned";page.assignmentClass="";page.lateValidationWarning=false});
       addedPages.push(...pages);
     }
@@ -7781,36 +7796,46 @@ async function processLatePdfUnlocked(operation){
     gradingState.activeLateBatchId=batchId;gradingState.gradingScope=mode==="all"?"all":"late-only";
     gradingState.workflowCompleted={...(gradingState.workflowCompleted||{}),1:true,2:false,4:false};gradingState.currentWorkflowStep=2;
     refreshMappingIssues();saveGradingSessionNow();
+    if(context!==latePdfContext)return;
     closeLatePdfModal();showScreen("gradingScreen");gradingEntryView.style.display="none";loadView.style.display="none";mainGradeView.style.display="none";reviewView.style.display="";reviewView.scrollTop=0;renderIssues();renderWorkflowBars(2);
   }catch(error){
-    console.error(error);status.className="late-pdf-status error";status.textContent=error?.message||"個別PDFを読み込めませんでした。";
-  }finally{button.disabled=false;button.textContent="読み込んで確認"}
+    console.error(error);
+    if(context===latePdfContext){status.className="late-pdf-status error";status.textContent=error?.message||"個別PDFを読み込めませんでした。"}
+  }finally{if(context===latePdfContext){button.disabled=false;button.textContent="読み込んで確認"}}
 }
 
-let pendingDeleteSessionId="";
+let pendingDeleteSession=null;
 function openDeleteSessionModal(id,title){
-  pendingDeleteSessionId=id;
+  pendingDeleteSession={id};
+  document.querySelector("#deleteSessionModal .danger").disabled=false;
   document.getElementById("deleteSessionMessage").textContent=`「${title}」の採点データと、それに連なる採点結果・進捗・答案情報を削除します。元に戻すことはできません。`;
   deleteSessionModal.classList.add("show");
   deleteSessionModal.setAttribute("aria-hidden","false");
 }
 function closeDeleteSessionModal(){
-  pendingDeleteSessionId="";
+  pendingDeleteSession=null;
   deleteSessionModal.classList.remove("show");
   deleteSessionModal.setAttribute("aria-hidden","true");
 }
-function confirmDeleteSession(){return runPersistenceOperation(operation=>confirmDeleteSessionUnlocked(operation),"delete-session")}
-async function confirmDeleteSessionUnlocked(operation){
-  if(!pendingDeleteSessionId){
-    closeDeleteSessionModal();
+function confirmDeleteSession(){
+  const context=pendingDeleteSession;
+  return runPersistenceOperation(operation=>{
+    if(context&&context===pendingDeleteSession)return confirmDeleteSessionUnlocked(context,operation);
+  },"delete-session");
+}
+async function confirmDeleteSessionUnlocked(context,operation){
+  const {id}=context;
+  let target;
+  try{target=readGradingLifecycleTarget(id)}
+  catch(error){
+    document.getElementById("deleteSessionMessage").textContent=`採点データを削除できませんでした。 ${error.message}`;
+    pendingDeleteSession=null;
+    document.querySelector("#deleteSessionModal .danger").disabled=true;
     return;
   }
-
-  const id=pendingDeleteSessionId;
-  const sessions=JSON.parse(localStorage.getItem(sessionsKey())||"[]");
-  const remaining=sessions.filter(s=>s.id!==id);
-
-  localStorage.setItem(sessionsKey(),JSON.stringify(remaining));
+  const {key,sessions:remaining,index}=target;
+  remaining.splice(index,1);
+  localStorage.setItem(key,JSON.stringify(remaining));
 
   // Legacy/global grading cache must not resurrect deleted marks.
   if(gradingState.sessionId===id){
@@ -7838,7 +7863,7 @@ async function confirmDeleteSessionUnlocked(operation){
 
   localStorage.setItem("yutori_grades_v021",JSON.stringify(fallbackGrades));
 
-  await deleteSessionAssetsFromIndexedDB(id,operation);
+  await deleteSessionAssetsFromIndexedDB(id,operation,remaining);
 
   if(!gradingState.sessionId){
     const pdfInputEl=document.getElementById("pdfInput");
@@ -7850,18 +7875,21 @@ async function confirmDeleteSessionUnlocked(operation){
     if(processButton)processButton.textContent="PDFを読み込む";
   }
 
-  closeDeleteSessionModal();
+  if(context===pendingDeleteSession)closeDeleteSessionModal();
   renderResumeList();
   outputLibraryState.shelvedIds.delete(id);
   saveOutputShelvedSessionIds();
   renderOutputSessionCards();
 }
 
-function deleteSessionAssetsFromIndexedDB(sessionId,operation){return runPersistenceOperation(()=>deleteSessionAssetsFromIndexedDBUnlocked(sessionId),"delete-session-assets",operation)}
-async function deleteSessionAssetsFromIndexedDBUnlocked(sessionId){
+function deleteSessionAssetsFromIndexedDB(sessionId,operation,remaining=[]){return runPersistenceOperation(()=>deleteSessionAssetsFromIndexedDBUnlocked(sessionId,remaining),"delete-session-assets",operation)}
+async function deleteSessionAssetsFromIndexedDBUnlocked(sessionId,remaining){
   if(!("indexedDB" in window))return;
 
   try{
+    // Legacy rows lack an owner. Never infer one when another raw ID could own that key.
+    const prefix=sessionId+":",overlaps=remaining.filter(s=>typeof s?.id==="string").map(s=>s.id+":")
+      .filter(other=>other.startsWith(prefix)||prefix.startsWith(other));
     const db=await openYutoriDb();
     try{
       const storeNames=["pdfFiles","pdfPages"].filter(name=>db.objectStoreNames.contains(name));
@@ -7872,7 +7900,8 @@ async function deleteSessionAssetsFromIndexedDBUnlocked(sessionId){
         request.onsuccess=event=>{
           const cursor=event.target.result;if(!cursor)return;
           const value=cursor.value||{};
-          if(value.sessionId===sessionId||String(value.id||"").startsWith(`${sessionId}:`))cursor.delete();
+          const key=String(value.id||"");
+          if(value.sessionId===sessionId||(value.sessionId==null&&key.startsWith(prefix)&&!overlaps.some(other=>key.startsWith(other))))cursor.delete();
           cursor.continue();
         };
       });
@@ -9047,7 +9076,7 @@ globalThis.yutoriAppInitialization=initializeYutoriApp().catch(showYutoriStartup
 <div id="deleteSessionModal" class="yutori-modal-backdrop" aria-hidden="true">
   <div class="yutori-modal" role="dialog" aria-modal="true">
     <h3>採点データを削除しますか？</h3>
-    <p id="deleteSessionMessage">この採点途中データと関連データを削除します。</p>
+    <p id="deleteSessionMessage" aria-live="polite">この採点途中データと関連データを削除します。</p>
     <div class="yutori-modal-actions">
       <button class="secondary" onclick="closeDeleteSessionModal()">キャンセル</button>
       <button class="danger" onclick="confirmDeleteSession()">OK</button>

@@ -240,7 +240,7 @@ test("exclusive backup blocks actual IDB page writes, PDF imports and session de
     latePdfContext = { sessionId: "delete-me", candidates: [] };
     document.getElementById("latePdfStatus").textContent = "sentinel";
     globalThis.lateImporting = processLatePdf();
-    pendingDeleteSessionId = "delete-me";
+    openDeleteSessionModal("delete-me","合成テスト");
     globalThis.deleting = confirmDeleteSession();
   });
   const held = await page.evaluate(async () => {
